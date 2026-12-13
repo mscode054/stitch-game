@@ -15,7 +15,6 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@netlify/blobs": "^11.1.13",
     "canvas-confetti": "^1.9.3",
     "framer-motion": "^11.15.0",
     "lucide-react": "^0.469.0",
@@ -23,7 +22,6 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@netlify/functions": "^7.0.0",
     "@types/canvas-confetti": "^1.9.0",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.1",

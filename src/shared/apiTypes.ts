@@ -15,7 +15,7 @@ export interface PuzzleStatsResponse {
   topPercentile: number | null;
   distributionCurve: number[];
   seamCounts: Record<string, number>;
-  source: 'supabase' | 'netlify-blobs' | 'dev-memory' | 'offline-fallback';
+  source: 'supabase' | 'cloudflare-kv' | 'dev-memory' | 'offline-fallback';
 }
 
 export const CURVE_MAX_SCORE = 500;
