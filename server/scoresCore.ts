@@ -65,17 +65,23 @@ export class SupabaseScoreRepository implements ScoreRepository {
   private readonly serviceKey: string;
 
   constructor(baseUrl: string, serviceKey: string) {
-    this.baseUrl = baseUrl.replace(/\/$/, '');
-    this.serviceKey = serviceKey;
+    this.baseUrl = baseUrl
+      .trim()
+      .replace(/\/rest\/v1\/?$/i, '')
+      .replace(/\/$/, '');
+    this.serviceKey = serviceKey.trim();
   }
 
   private headers(extra?: Record<string, string>): Record<string, string> {
-    return {
+    const headers: Record<string, string> = {
       apikey: this.serviceKey,
-      Authorization: `Bearer ${this.serviceKey}`,
       'Content-Type': 'application/json',
       ...extra,
     };
+    if (this.serviceKey.startsWith('eyJ')) {
+      headers.Authorization = `Bearer ${this.serviceKey}`;
+    }
+    return headers;
   }
 
   public async getAggregate(puzzleNumber: number): Promise<PuzzleAggregate> {

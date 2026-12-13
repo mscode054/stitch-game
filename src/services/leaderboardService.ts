@@ -70,13 +70,23 @@ class HybridLeaderboardService implements LeaderboardService {
     );
   }
 
+  private get normalizedSupabaseUrl(): string {
+    return featureFlags.supabaseUrl.replace(/\/rest\/v1\/?$/i, '').replace(/\/$/, '');
+  }
+
   private supabaseRpcHeaders(): Record<string, string> {
-    return {
-      apikey: featureFlags.supabaseAnonKey,
-      Authorization: `Bearer ${featureFlags.supabaseAnonKey}`,
+    const key = featureFlags.supabaseAnonKey;
+    const headers: Record<string, string> = {
+      apikey: key,
       'Content-Type': 'application/json',
       Accept: 'application/json',
     };
+    // Only legacy JWT keys (eyJ...) belong in Authorization: Bearer;
+    // new sb_publishable_ keys must only be sent in apikey.
+    if (key.startsWith('eyJ')) {
+      headers.Authorization = `Bearer ${key}`;
+    }
+    return headers;
   }
 
   public getSeamRarityScore(
@@ -153,7 +163,7 @@ class HybridLeaderboardService implements LeaderboardService {
     try {
       if (this.useDirectSupabaseRpc) {
         const res = await fetch(
-          `${featureFlags.supabaseUrl}/rest/v1/rpc/get_stitch_puzzle_stats`,
+          `${this.normalizedSupabaseUrl}/rest/v1/rpc/get_stitch_puzzle_stats`,
           {
             method: 'POST',
             headers: this.supabaseRpcHeaders(),
@@ -207,7 +217,7 @@ class HybridLeaderboardService implements LeaderboardService {
     try {
       if (this.useDirectSupabaseRpc) {
         const res = await fetch(
-          `${featureFlags.supabaseUrl}/rest/v1/rpc/submit_stitch_score`,
+          `${this.normalizedSupabaseUrl}/rest/v1/rpc/submit_stitch_score`,
           {
             method: 'POST',
             headers: this.supabaseRpcHeaders(),
