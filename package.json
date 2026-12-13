@@ -8,7 +8,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc -b && vite build",
+    "check": "npm run typecheck && npm test && npm run build",
     "preview": "vite preview",
     "start:api": "node --experimental-strip-types server/nodeServer.ts",
     "test": "vitest run",
