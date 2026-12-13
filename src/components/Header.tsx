@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowLeft,
   BarChart2,
   CalendarDays,
   HelpCircle,
@@ -40,36 +41,49 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenHelp,
 }) => {
   const ghostBtnClass =
-    'theme-transition inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-secondary active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/30';
+    'theme-transition inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-secondary active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/30';
 
   return (
     <header className="w-full flex items-center justify-between gap-2 py-3 border-b border-border/70">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <StitchLogo className="w-7 h-7 shrink-0" />
-        <div className="flex items-baseline gap-1.5 min-w-0">
-          <span className="font-extrabold tracking-tight text-lg text-ink leading-none">
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playUiClick();
+            onBackToDaily();
+          }}
+          className="flex items-center gap-2 shrink-0 text-left focus:outline-none group"
+          title={mode === 'daily' ? 'STITCH Daily' : "Back to today's Daily puzzle"}
+        >
+          <StitchLogo className="w-7 h-7 shrink-0 group-active:scale-95 transition-transform" />
+          <span className="font-extrabold tracking-tight text-base sm:text-lg text-ink leading-none">
             STITCH
           </span>
-          {mode === 'daily' ? (
-            <span className="font-mono text-xs font-semibold text-ink-muted tabular-nums">
-              #{puzzleNumber}
+        </button>
+
+        {mode === 'daily' ? (
+          <span className="font-mono text-xs font-semibold text-ink-muted tabular-nums shrink-0">
+            #{puzzleNumber}
+          </span>
+        ) : (
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+            <span className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wide text-ink-muted truncate">
+              {mode === 'archive' ? `#${puzzleNumber}` : 'Unlimited'}
             </span>
-          ) : (
             <button
               type="button"
               onClick={() => {
                 soundEngine.playUiClick();
                 onBackToDaily();
               }}
-              className="font-mono text-[11px] font-bold text-[#16593C] dark:text-[#7FDAB0] hover:underline truncate"
-              title="Return to today's daily puzzle"
+              className="theme-transition inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-surface-secondary border border-border text-[10px] sm:text-[11px] font-bold text-ink hover:bg-border/60 active:scale-95 shrink-0"
+              title="Return to today's Daily puzzle"
             >
-              {mode === 'archive'
-                ? `#${puzzleNumber} · Today`
-                : 'UNLIMITED · Today'}
+              <ArrowLeft className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+              <span>Daily</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">

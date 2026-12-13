@@ -1,6 +1,8 @@
 export const MAX_STITCHES = 5;
 export const MIN_WORD_LENGTH = 3;
 export const MIN_OVERLAP = 2;
+export const MIN_CONTINUATIONS_FOR_INTERMEDIATE = 6;
+export const UNDO_PENALTY_POINTS = 15;
 
 export type GameMode = 'daily' | 'archive' | 'unlimited';
 export type SeamTier = 'sky' | 'emerald' | 'violet' | 'amber';
@@ -52,6 +54,7 @@ export interface ChainState {
   loopBonus: LoopBonusResult | null;
   isComplete: boolean;
   undoRemaining: number;
+  undoPenaltyTotal?: number;
 }
 
 export type ValidationErrorCode =
@@ -61,6 +64,7 @@ export type ValidationErrorCode =
   | 'SWALLOWED'
   | 'NO_OVERLAP'
   | 'DUPLICATE_SEAM'
+  | 'DEAD_END'
   | 'CHAIN_COMPLETE';
 
 export type ValidationResult =
@@ -204,18 +208,68 @@ export function scoreStitch(
 }
 
 /**
+ * Counts distinct valid dictionary words that can legally stitch onto `word`
+ * (checking suffix lengths k = 2 .. word.length - 1, skipping `usedSeams`,
+ * obeying no-swallowing `k < nextWord.length`, and excluding `usedWords`).
+ */
+export function countValidContinuations(params: {
+  word: string;
+  usedWords: readonly string[];
+  usedSeams: readonly string[];
+  dictionary: ReadonlySet<string>;
+  prefixLookup?: (prefix: string) => readonly string[];
+}): number {
+  const { word, usedWords, usedSeams, dictionary, prefixLookup } = params;
+  const distinctMatches = new Set<string>();
+
+  for (let k = MIN_OVERLAP; k <= word.length - 1; k += 1) {
+    const seam = word.slice(word.length - k);
+    if (usedSeams.includes(seam)) continue;
+
+    if (prefixLookup) {
+      const candidates = prefixLookup(seam);
+      for (let i = 0; i < candidates.length; i += 1) {
+        const nextWord = candidates[i];
+        if (
+          nextWord.length > k &&
+          nextWord !== word &&
+          !usedWords.includes(nextWord)
+        ) {
+          distinctMatches.add(nextWord);
+        }
+      }
+    } else {
+      for (const nextWord of dictionary) {
+        if (
+          nextWord.length > k &&
+          nextWord !== word &&
+          nextWord.startsWith(seam) &&
+          !usedWords.includes(nextWord)
+        ) {
+          distinctMatches.add(nextWord);
+        }
+      }
+    }
+  }
+
+  return distinctMatches.size;
+}
+
+/**
  * Validates a candidate submission in strict rule order:
  * 1. Minimum length >= 3
  * 2. Valid English word in dictionary Set
  * 3. Not a duplicate of any word already in the chain
  * 4. Overlap >= 2 respecting No-Swallowing Rule
  * 5. Overlap seam not already used in this chain
+ * 6. Dead-end lookahead on Stitches 1-4 (skip on Stitch 5)
  */
 export function validateStitchMove(params: {
   candidate: string;
   words: readonly string[];
   usedSeams: readonly string[];
   dictionary: ReadonlySet<string>;
+  prefixLookup?: (prefix: string) => readonly string[];
 }): ValidationResult {
   const normalizedWord = normalizeWord(params.candidate);
 
@@ -275,6 +329,25 @@ export function validateStitchMove(params: {
       code: 'DUPLICATE_SEAM',
       message: `You already stitched with -${overlap.seam} in this chain.`,
     };
+  }
+
+  // Dead-end lookahead on Stitches 1-4 only (words.length is 1..4 before Stitch 5)
+  if (params.words.length < MAX_STITCHES) {
+    const continuationCount = countValidContinuations({
+      word: normalizedWord,
+      usedWords: [...params.words, normalizedWord],
+      usedSeams: [...params.usedSeams, overlap.seam],
+      dictionary: params.dictionary,
+      prefixLookup: params.prefixLookup,
+    });
+
+    if (continuationCount < MIN_CONTINUATIONS_FOR_INTERMEDIATE) {
+      return {
+        valid: false,
+        code: 'DEAD_END',
+        message: `Dead end! Almost nothing can stitch onto ${normalizedWord} — try a different ending (or save it for Word 5).`,
+      };
+    }
   }
 
   return {
@@ -364,7 +437,7 @@ export function getLiveOverlapPreview(params: {
 
 export function createInitialChainState(
   starterWord: string,
-  mode: GameMode
+  _mode: GameMode
 ): ChainState {
   return {
     starterWord: normalizeWord(starterWord),
@@ -373,7 +446,8 @@ export function createInitialChainState(
     totalScore: 0,
     loopBonus: null,
     isComplete: false,
-    undoRemaining: mode === 'unlimited' ? 999 : 1,
+    undoRemaining: 1,
+    undoPenaltyTotal: 0,
   };
 }
 
@@ -388,7 +462,8 @@ export function getUsedSeams(state: ChainState): string[] {
 export function applyValidStitch(
   state: ChainState,
   candidate: string,
-  dictionary: ReadonlySet<string>
+  dictionary: ReadonlySet<string>,
+  prefixLookup?: (prefix: string) => readonly string[]
 ):
   | {
       ok: true;
@@ -404,6 +479,7 @@ export function applyValidStitch(
     words,
     usedSeams,
     dictionary,
+    prefixLookup,
   });
 
   if (!validation.valid) {
@@ -438,14 +514,18 @@ export function applyValidStitch(
     }
   }
 
+  const penaltyTotal = state.undoPenaltyTotal ?? 0;
+  const rawSum = nextStitches.reduce((acc, s) => acc + s.points, 0) + bonusPoints;
+
   const nextState: ChainState = {
     starterWord: state.starterWord,
     stitches: nextStitches,
     activeMultiplier: scoring.nextMultiplier,
-    totalScore: state.totalScore + stitch.points + bonusPoints,
+    totalScore: Math.max(0, rawSum - penaltyTotal),
     loopBonus,
     isComplete,
     undoRemaining: state.undoRemaining,
+    undoPenaltyTotal: penaltyTotal,
   };
 
   return {
@@ -456,36 +536,44 @@ export function applyValidStitch(
   };
 }
 
+/**
+ * Undoes the most recent stitch.
+ * 1st Undo is free; any subsequent Undo applies a -15 pts penalty (totalScore clamped >= 0).
+ * Locked once the 5-stitch chain is complete in Daily and Archive modes.
+ */
 export function undoLastStitch(
   state: ChainState,
   mode: GameMode
 ): ChainState | null {
   if (state.stitches.length === 0) return null;
-  if (mode !== 'unlimited' && (state.isComplete || state.undoRemaining <= 0)) {
+  if (mode !== 'unlimited' && state.isComplete) {
     return null;
   }
 
   const remainingStitches = state.stitches.slice(0, -1);
-  // Recompute multiplier & score deterministically from remaining stitches
+  // Recompute multiplier & base stitch sum deterministically from remaining stitches
   let mult = 1.0;
-  let totalScore = 0;
+  let rawSum = 0;
   for (const s of remainingStitches) {
     const res = scoreStitch(s.width, mult);
-    totalScore += res.points;
+    rawSum += res.points;
     mult = res.nextMultiplier;
   }
+
+  const usedFreeUndo = state.undoRemaining > 0;
+  const nextUndoRemaining = usedFreeUndo ? state.undoRemaining - 1 : 0;
+  const nextPenaltyTotal =
+    (state.undoPenaltyTotal ?? 0) + (usedFreeUndo ? 0 : UNDO_PENALTY_POINTS);
 
   return {
     starterWord: state.starterWord,
     stitches: remainingStitches,
     activeMultiplier: mult,
-    totalScore,
+    totalScore: Math.max(0, rawSum - nextPenaltyTotal),
     loopBonus: null,
     isComplete: false,
-    undoRemaining:
-      mode !== 'unlimited'
-        ? Math.max(0, state.undoRemaining - 1)
-        : state.undoRemaining,
+    undoRemaining: nextUndoRemaining,
+    undoPenaltyTotal: nextPenaltyTotal,
   };
 }
 
@@ -649,10 +737,10 @@ export function formatShareText(params: {
   const loopEmoji = params.loopClosed ? ' 🔄' : '';
   const percentilePart =
     params.percentile !== null ? ` (Top ${params.percentile}%)` : '';
-  const playUrl = (params.siteUrl ?? 'stitchgame.io').replace(
-    /^https?:\/\//,
-    ''
-  );
+  const rawUrl = (params.siteUrl ?? 'https://stitchgame.io').trim();
+  const playUrl = /^https?:\/\//i.test(rawUrl)
+    ? rawUrl
+    : `https://${rawUrl}`;
 
   return [
     `${headerTag} • ${params.starterWord}`,

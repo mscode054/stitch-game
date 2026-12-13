@@ -132,11 +132,11 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
                 </div>
                 <p className="text-xs text-ink-muted mt-0.5">
                   You can&apos;t reuse the exact same overlap letters or any word
-                  twice. Longer overlaps earn exponentially more points on
-                  submit and raise your rank from{' '}
-                  <strong>Thread</strong> → <strong>Knot</strong> →{' '}
-                  <strong>Braid</strong> → <strong>Tapestry</strong> →{' '}
-                  <strong>Master Tailor</strong>.
+                  twice. On Words 1–4, dead-end words with too few continuations
+                  are blocked. Longer overlaps earn more points on submit and
+                  raise your rank from <strong>Thread</strong> →{' '}
+                  <strong>Knot</strong> → <strong>Braid</strong> →{' '}
+                  <strong>Tapestry</strong> → <strong>Master Tailor</strong>.
                 </p>
                 <div className="mt-2.5 grid grid-cols-4 gap-1.5 font-mono text-[11px] font-bold text-center tabular-nums">
                   <div className="rounded-lg py-1.5 bg-[#E1EFF9] dark:bg-[#192C3D] text-[#174E78] dark:text-[#8FD0FA] border border-[#C5DFF2] dark:border-[#25435E]">
@@ -165,9 +165,10 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
                   <div className="inline-flex items-start gap-1.5">
                     <Undo2 className="w-3.5 h-3.5 text-ink shrink-0 mt-0.5" />
                     <span>
-                      <strong className="text-ink">Daily Undo:</strong> You get{' '}
-                      <strong>1 Undo</strong> per daily puzzle to take back your
-                      most recent word before submitting the 5th.
+                      <strong className="text-ink">Undo:</strong> Your{' '}
+                      <strong>1st Undo is free</strong>; extra Undos cost{' '}
+                      <strong>-15 pts</strong> (minimum 0) before your 5th word
+                      is submitted.
                     </span>
                   </div>
                 </div>

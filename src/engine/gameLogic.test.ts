@@ -4,12 +4,14 @@ import {
   LAUNCH_EPOCH_UTC,
   STARTER_WORDS,
   daysSinceEpochUTC,
+  getContinuationsForPrefix,
   getDailyPuzzleInfo,
   getPuzzleInfoByNumber,
   isValidWord,
 } from './dictionary';
 import {
   applyValidStitch,
+  countValidContinuations,
   createInitialChainState,
   estimateGlobalPercentile,
   findBestOverlap,
@@ -408,12 +410,34 @@ describe('STITCH scoring, momentum multiplier, and loop closure', () => {
     expect(undone!.stitches).toHaveLength(0);
     expect(undone!.undoRemaining).toBe(0);
     // Re-apply OWLET
-    const r1b = applyValidStitch(undone!, 'OWLET', DICTIONARY_SET);
+    const r1b = applyValidStitch(
+      undone!,
+      'OWLET',
+      DICTIONARY_SET,
+      getContinuationsForPrefix
+    );
     expect(r1b.ok).toBe(true);
     if (!r1b.ok) return;
     state = r1b.nextState;
-    // Cannot undo again in daily mode when undoRemaining is 0
-    expect(undoLastStitch(state, 'daily')).toBeNull();
+    expect(state.totalScore).toBe(10);
+
+    // Second undo incurs -15 pts penalty clamped at 0
+    const penaltyUndo = undoLastStitch(state, 'daily');
+    expect(penaltyUndo).not.toBeNull();
+    expect(penaltyUndo!.totalScore).toBe(0);
+    expect(penaltyUndo!.undoPenaltyTotal).toBe(15);
+
+    // Re-apply OWLET on fresh state without penalty for remaining chain verification
+    state = createInitialChainState('SHADOW', 'daily');
+    const r1c = applyValidStitch(
+      state,
+      'OWLET',
+      DICTIONARY_SET,
+      getContinuationsForPrefix
+    );
+    expect(r1c.ok).toBe(true);
+    if (!r1c.ok) return;
+    state = r1c.nextState;
 
     const r2 = applyValidStitch(state, 'LETTER', DICTIONARY_SET);
     expect(r2.ok).toBe(true);
@@ -443,6 +467,8 @@ describe('STITCH scoring, momentum multiplier, and loop closure', () => {
     state = r5.nextState;
 
     expect(state.isComplete).toBe(true);
+    // Daily mode locks undo after Stitch 5 completes
+    expect(undoLastStitch(state, 'daily')).toBeNull();
     expect(state.loopBonus).toEqual({
       closed: true,
       width: 2,
@@ -450,6 +476,141 @@ describe('STITCH scoring, momentum multiplier, and loop closure', () => {
       points: 100,
     });
     expect(state.totalScore).toBe(10 + 35 + 42 + 10 + 10 + 100);
+  });
+
+  it('blocks dead-end words like ORB and ROCK on Turns 1-4, allows on Turn 5, and passes rich words', () => {
+    // ORB after SAVOR on Turn 1 -> DEAD_END
+    const orbTurn1 = validateStitchMove({
+      candidate: 'ORB',
+      words: ['SAVOR'],
+      usedSeams: [],
+      dictionary: DICTIONARY_SET,
+      prefixLookup: getContinuationsForPrefix,
+    });
+    expect(orbTurn1.valid).toBe(false);
+    if (!orbTurn1.valid) {
+      expect(orbTurn1.code).toBe('DEAD_END');
+      expect(orbTurn1.message).toContain('Dead end!');
+      expect(orbTurn1.message).toContain('ORB');
+    }
+
+    // ROCK after HERO on Turn 2 -> DEAD_END
+    const rockTurn2 = validateStitchMove({
+      candidate: 'ROCK',
+      words: ['EMBER', 'HERO'],
+      usedSeams: ['ER'],
+      dictionary: DICTIONARY_SET,
+      prefixLookup: getContinuationsForPrefix,
+    });
+    expect(rockTurn2.valid).toBe(false);
+    if (!rockTurn2.valid) {
+      expect(rockTurn2.code).toBe('DEAD_END');
+      expect(rockTurn2.message).toContain('ROCK');
+    }
+
+    // ORB and ROCK are ALLOWED on Turn 5 (words.length === 5)
+    const orbTurn5 = validateStitchMove({
+      candidate: 'ORB',
+      words: ['W1', 'W2', 'W3', 'W4', 'SAVOR'],
+      usedSeams: ['AA', 'BB', 'CC', 'DD'],
+      dictionary: DICTIONARY_SET,
+      prefixLookup: getContinuationsForPrefix,
+    });
+    expect(orbTurn5.valid).toBe(true);
+
+    const rockTurn5 = validateStitchMove({
+      candidate: 'ROCK',
+      words: ['W1', 'W2', 'W3', 'W4', 'HERO'],
+      usedSeams: ['AA', 'BB', 'CC', 'DD'],
+      dictionary: DICTIONARY_SET,
+      prefixLookup: getContinuationsForPrefix,
+    });
+    expect(rockTurn5.valid).toBe(true);
+
+    // Rich continuation words pass immediately on Turn 1
+    expect(
+      countValidContinuations({
+        word: 'PILOT',
+        usedWords: ['PILOT'],
+        usedSeams: [],
+        dictionary: DICTIONARY_SET,
+        prefixLookup: getContinuationsForPrefix,
+      })
+    ).toBeGreaterThan(20);
+
+    const pilotValid = validateStitchMove({
+      candidate: 'PILOT',
+      words: ['OKAPI'],
+      usedSeams: [],
+      dictionary: DICTIONARY_SET,
+      prefixLookup: getContinuationsForPrefix,
+    });
+    expect(pilotValid.valid).toBe(true);
+
+    const marketValid = validateStitchMove({
+      candidate: 'MARKET',
+      words: ['LANDMARK'],
+      usedSeams: [],
+      dictionary: DICTIONARY_SET,
+      prefixLookup: getContinuationsForPrefix,
+    });
+    expect(marketValid.valid).toBe(true);
+
+    const overValid = validateStitchMove({
+      candidate: 'OVER',
+      words: ['ABOVE'],
+      usedSeams: [],
+      dictionary: DICTIONARY_SET,
+      prefixLookup: getContinuationsForPrefix,
+    });
+    expect(overValid.valid).toBe(true);
+  });
+
+  it('applies 1st undo free and -15 pts penalty on subsequent undos in Unlimited mode', () => {
+    let state = createInitialChainState('EMBER', 'unlimited');
+    const r1 = applyValidStitch(
+      state,
+      'BERATE',
+      DICTIONARY_SET,
+      getContinuationsForPrefix
+    );
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    state = r1.nextState; // 35 pts, mult 1.2
+
+    const r2 = applyValidStitch(
+      state,
+      'ATES',
+      DICTIONARY_SET,
+      getContinuationsForPrefix
+    );
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+    state = r2.nextState; // 35 + 42 = 77 pts
+
+    // 1st undo is free
+    const u1 = undoLastStitch(state, 'unlimited');
+    expect(u1).not.toBeNull();
+    expect(u1!.totalScore).toBe(35);
+    expect(u1!.undoRemaining).toBe(0);
+    expect(u1!.undoPenaltyTotal).toBe(0);
+
+    // Re-add ATES -> 77 pts
+    const r2b = applyValidStitch(
+      u1!,
+      'ATES',
+      DICTIONARY_SET,
+      getContinuationsForPrefix
+    );
+    expect(r2b.ok).toBe(true);
+    if (!r2b.ok) return;
+    state = r2b.nextState;
+
+    // 2nd undo costs -15 pts (35 - 15 = 20 pts)
+    const u2 = undoLastStitch(state, 'unlimited');
+    expect(u2).not.toBeNull();
+    expect(u2!.totalScore).toBe(20);
+    expect(u2!.undoPenaltyTotal).toBe(15);
   });
 
   it('computes live overlap preview without leaking dictionary status', () => {
@@ -505,6 +666,22 @@ describe('STITCH scoring, momentum multiplier, and loop closure', () => {
     expect(share).toContain('STITCH #42 • PILLOW');
     expect(share).toContain('345 pts • 🥇 Tapestry (Top 7%)');
     expect(share).toContain('🧵 3️⃣ 🔄');
+    expect(share).toContain('Play at https://stitchgame.io');
+
+    const shareCustom = formatShareText({
+      puzzleNumber: 13,
+      starterWord: 'TUBER',
+      score: 231,
+      rank: getRankTier(231),
+      percentile: null,
+      stitches: [],
+      loopClosed: false,
+      mode: 'daily',
+      siteUrl: 'https://stitch-game.playstitch.workers.dev',
+    });
+    expect(shareCustom).toContain(
+      'Play at https://stitch-game.playstitch.workers.dev'
+    );
 
     // Archive puzzle lookup matches daily puzzle info for Dec 13 (#13)
     const dec13 = new Date('2026-12-13T12:00:00Z');

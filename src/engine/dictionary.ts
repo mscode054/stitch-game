@@ -36,7 +36,10 @@ const MODERN_SUPPLEMENT: readonly string[] = [
   'FRIDAY',
 ];
 
-function buildDictionarySet(): Set<string> {
+function buildDictionaryAndIndex(): {
+  dictionary: Set<string>;
+  prefixIndex: Map<string, string[]>;
+} {
   const set = new Set<string>();
   const words = rawWords as string[];
   for (let i = 0; i < words.length; i += 1) {
@@ -51,10 +54,48 @@ function buildDictionarySet(): Set<string> {
   for (const w of STARTER_WORDS) {
     set.add(w);
   }
-  return set;
+
+  // Precompute fast 2-, 3-, and 4-letter prefix -> continuation words index.
+  // Only indexes prefixes strictly shorter than the word (obeying no-swallowing).
+  const prefixIndex = new Map<string, string[]>();
+  for (const word of set) {
+    const maxPrefixLen = Math.min(4, word.length - 1);
+    for (let k = 2; k <= maxPrefixLen; k += 1) {
+      const prefix = word.slice(0, k);
+      let list = prefixIndex.get(prefix);
+      if (!list) {
+        list = [];
+        prefixIndex.set(prefix, list);
+      }
+      list.push(word);
+    }
+  }
+
+  return { dictionary: set, prefixIndex };
 }
 
-export const DICTIONARY_SET: Set<string> = buildDictionarySet();
+const { dictionary: DICTIONARY_SET_INTERNAL, prefixIndex: PREFIX_INDEX } =
+  buildDictionaryAndIndex();
+
+export const DICTIONARY_SET: Set<string> = DICTIONARY_SET_INTERNAL;
+
+/**
+ * Instant O(1) prefix lookup for 2-4 letter prefixes (falls back to scan for 5+).
+ */
+export function getContinuationsForPrefix(prefix: string): readonly string[] {
+  const target = prefix.trim().toUpperCase();
+  if (target.length < 2) return [];
+  if (target.length <= 4) {
+    return PREFIX_INDEX.get(target) ?? [];
+  }
+  const results: string[] = [];
+  for (const word of DICTIONARY_SET) {
+    if (word.length > target.length && word.startsWith(target)) {
+      results.push(word);
+    }
+  }
+  return results;
+}
 
 export function isValidWord(word: string): boolean {
   const normalized = word.trim().toUpperCase();

@@ -13,6 +13,7 @@ import {
 } from './engine/gameLogic';
 import {
   DICTIONARY_SET,
+  getContinuationsForPrefix,
   getDailyPuzzleInfo,
   getPuzzleInfoByNumber,
   getRandomStarterWord,
@@ -45,7 +46,7 @@ import { ScoreBanner } from './components/ScoreBanner';
 import { ChainCanvas } from './components/ChainCanvas';
 import { StitchInput } from './components/StitchInput';
 import { Toast, ToastMessage } from './components/Toast';
-import { ResultsModal } from './components/ResultsModal';
+import { ResultsView } from './components/ResultsView';
 import { StatsModal } from './components/StatsModal';
 import { HowToPlayModal } from './components/HowToPlayModal';
 import { ArchiveModal } from './components/ArchiveModal';
@@ -57,6 +58,7 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [muted, setMuted] = useState<boolean>(() => getSoundMuted());
   const [mode, setMode] = useState<GameMode>('daily');
+  const [activeView, setActiveView] = useState<'board' | 'results'>('board');
 
   const [dailyState, setDailyState] = useState<ChainState>(() => {
     const saved = loadDailyRun(dailyInfo.dateKey, dailyInfo.starterWord);
@@ -92,7 +94,6 @@ export function App() {
 
   const [completionSummary, setCompletionSummary] =
     useState<DailyCompletionSummary | null>(null);
-  const [showResults, setShowResults] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showHelp, setShowHelp] = useState(() => !hasSeenTutorial());
@@ -269,7 +270,12 @@ export function App() {
   const handleSubmit = useCallback(() => {
     if (activeState.isComplete) return;
 
-    const result = applyValidStitch(activeState, inputValue, DICTIONARY_SET);
+    const result = applyValidStitch(
+      activeState,
+      inputValue,
+      DICTIONARY_SET,
+      getContinuationsForPrefix
+    );
     if (!result.ok) {
       soundEngine.playError();
       setShakeKey((k) => k + 1);
@@ -342,7 +348,7 @@ export function App() {
 
       if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
       resultsTimerRef.current = window.setTimeout(() => {
-        setShowResults(true);
+        setActiveView('results');
       }, 700);
     }
   }, [
@@ -384,19 +390,19 @@ export function App() {
   const handleBackToDaily = useCallback(() => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
     setMode('daily');
+    setActiveView('board');
     setInputValue('');
     setToast(null);
-    setShowResults(false);
   }, []);
 
   const handleSelectArchivePuzzle = useCallback((puzzleNumber: number) => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
     setActiveArchivePuzzleNumber(puzzleNumber);
     setMode('archive');
+    setActiveView('board');
     setInputValue('');
     setToast(null);
     setShowArchive(false);
-    setShowResults(false);
   }, []);
 
   const handleStartUnlimited = useCallback(() => {
@@ -408,9 +414,9 @@ export function App() {
       )
     );
     setMode('unlimited');
+    setActiveView('board');
     setInputValue('');
     setToast(null);
-    setShowResults(false);
   }, [activeState.starterWord]);
 
   const handleResetUnlimited = useCallback(() => {
@@ -423,12 +429,12 @@ export function App() {
   }, [mode, unlimitedState.starterWord]);
 
   const handleOpenResults = useCallback(async () => {
+    setActiveView('results');
     const summary = await leaderboardService.getDailySummary(
       activePuzzleNumber,
       activeState
     );
     setCompletionSummary(summary);
-    setShowResults(true);
   }, [activePuzzleNumber, activeState]);
 
   return (
@@ -449,57 +455,56 @@ export function App() {
           onOpenHelp={() => setShowHelp(true)}
         />
 
-        <ScoreBanner
-          chainState={activeState}
-          onOpenResults={() => void handleOpenResults()}
-        />
-
-        <ChainCanvas
-          chainState={activeState}
-          livePreview={livePreview}
-          lastCommitEvent={lastCommitEvent}
-        />
-
-        <div
-          className={`flex flex-col gap-1.5 ${
-            activeState.isComplete
-              ? 'pt-1'
-              : 'mt-auto pt-2 pb-1 sticky bottom-0 z-20 bg-canvas/95 backdrop-blur-xs'
-          }`}
-        >
-          {!activeState.isComplete && <Toast toast={toast} />}
-          <StitchInput
-            value={inputValue}
+        {activeView === 'results' && activeState.isComplete ? (
+          <ResultsView
             chainState={activeState}
             mode={mode}
-            livePreview={livePreview}
-            shakeKey={shakeKey}
-            onChange={setInputValue}
-            onSubmit={handleSubmit}
-            onUndo={handleUndo}
-            onResetUnlimited={handleResetUnlimited}
-            onOpenResults={() => void handleOpenResults()}
+            puzzleNumber={activePuzzleNumber}
+            summary={completionSummary}
+            stats={stats}
+            onBackToBoard={() => setActiveView('board')}
+            onBackToDaily={handleBackToDaily}
             onOpenArchive={() => setShowArchive(true)}
-            onRequestUnlimited={handleStartUnlimited}
+            onPlayUnlimited={handleStartUnlimited}
           />
-        </div>
-        <AdSlot placement="footer" className="mt-2" />
-      </main>
+        ) : (
+          <>
+            <ScoreBanner chainState={activeState} />
 
-      <ResultsModal
-        isOpen={showResults}
-        onClose={() => setShowResults(false)}
-        chainState={activeState}
-        mode={mode}
-        puzzleNumber={activePuzzleNumber}
-        summary={completionSummary}
-        stats={stats}
-        onOpenArchive={() => {
-          setShowResults(false);
-          setShowArchive(true);
-        }}
-        onPlayUnlimited={handleStartUnlimited}
-      />
+            <ChainCanvas
+              chainState={activeState}
+              livePreview={livePreview}
+              lastCommitEvent={lastCommitEvent}
+            />
+
+            <div
+              className={`flex flex-col gap-1.5 ${
+                activeState.isComplete
+                  ? 'pt-1'
+                  : 'mt-auto pt-2 pb-1 sticky bottom-0 z-20 bg-canvas/95 backdrop-blur-xs'
+              }`}
+            >
+              {!activeState.isComplete && <Toast toast={toast} />}
+              <StitchInput
+                value={inputValue}
+                chainState={activeState}
+                mode={mode}
+                livePreview={livePreview}
+                shakeKey={shakeKey}
+                onChange={setInputValue}
+                onSubmit={handleSubmit}
+                onUndo={handleUndo}
+                onResetUnlimited={handleResetUnlimited}
+                onOpenResults={() => void handleOpenResults()}
+                onOpenArchive={() => setShowArchive(true)}
+                onRequestUnlimited={handleStartUnlimited}
+              />
+            </div>
+
+            <AdSlot placement="footer" className="mt-2" />
+          </>
+        )}
+      </main>
 
       <ArchiveModal
         isOpen={showArchive}

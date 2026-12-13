@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useAnimationControls } from 'framer-motion';
 import {
+  BarChart2,
   CalendarDays,
   CornerDownLeft,
   Infinity as InfinityIcon,
   RefreshCw,
   RotateCcw,
-  Share2,
   Undo2,
 } from 'lucide-react';
 import {
@@ -15,6 +15,7 @@ import {
   LiveOverlapPreview,
   MAX_STITCHES,
   MIN_WORD_LENGTH,
+  UNDO_PENALTY_POINTS,
 } from '../engine/gameLogic';
 import { TIER_STYLES } from '../lib/themeTokens';
 import { soundEngine } from '../lib/soundEngine';
@@ -50,6 +51,7 @@ export const StitchInput: React.FC<StitchInputProps> = ({
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const prevWidthRef = useRef<number>(0);
+  const shakeControls = useAnimationControls();
 
   const isTurnFive = chainState.stitches.length === MAX_STITCHES - 1;
   const isReadyToStitch =
@@ -59,16 +61,27 @@ export const StitchInput: React.FC<StitchInputProps> = ({
     !livePreview.duplicateSeam &&
     !livePreview.duplicateWord;
 
+  // 1 free undo, then -15 pts penalty undo in all modes (locked once complete in Daily/Archive)
   const canUndo =
     chainState.stitches.length > 0 &&
-    (mode === 'unlimited' ||
-      (!chainState.isComplete && chainState.undoRemaining > 0));
+    (mode === 'unlimited' || !chainState.isComplete);
+  const hasFreeUndo = chainState.undoRemaining > 0;
 
   useEffect(() => {
     if (!chainState.isComplete) {
       inputRef.current?.focus({ preventScroll: true });
     }
   }, [chainState.isComplete, chainState.starterWord, mode]);
+
+  // Trigger horizontal spring shake WITHOUT remounting the form/input (keeps cursor focus!)
+  useEffect(() => {
+    if (shakeKey > 0) {
+      void shakeControls.start({
+        x: [0, -8, 8, -5, 5, 0],
+        transition: { duration: 0.34 },
+      });
+    }
+  }, [shakeControls, shakeKey]);
 
   useEffect(() => {
     const prev = prevWidthRef.current;
@@ -77,6 +90,12 @@ export const StitchInput: React.FC<StitchInputProps> = ({
     }
     prevWidthRef.current = livePreview.width;
   }, [livePreview.width]);
+
+  const keepInputFocused = () => {
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
@@ -92,6 +111,7 @@ export const StitchInput: React.FC<StitchInputProps> = ({
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSubmit();
+    keepInputFocused();
   };
 
   if (chainState.isComplete) {
@@ -105,8 +125,8 @@ export const StitchInput: React.FC<StitchInputProps> = ({
           }}
           className="theme-transition h-11 px-4 rounded-xl bg-ink text-surface border border-ink tile-lip font-bold text-sm inline-flex items-center justify-center gap-2 hover:opacity-90 active:translate-y-[1px]"
         >
-          <Share2 className="w-4 h-4" />
-          <span>Share &amp; Results</span>
+          <BarChart2 className="w-4 h-4" />
+          <span>View Results</span>
         </button>
 
         {mode === 'unlimited' ? (
@@ -184,36 +204,40 @@ export const StitchInput: React.FC<StitchInputProps> = ({
 
       {/* Sleek Integrated Input Pill */}
       <motion.form
-        key={`shake-${shakeKey}`}
-        initial={shakeKey > 0 ? { x: 0 } : false}
-        animate={shakeKey > 0 ? { x: [0, -8, 8, -5, 5, 0] } : { x: 0 }}
-        transition={{ duration: 0.34 }}
+        animate={shakeControls}
         onSubmit={handleFormSubmit}
         className="theme-transition w-full flex items-center gap-1.5 p-1.5 rounded-2xl bg-surface border border-border tile-lip focus-within:border-ink/35"
       >
-        {/* Clear Undo Button (appears once at least 1 word is stitched and undo is available) */}
+        {/* Undo Button: 1st free, then -15 pts penalty */}
         {canUndo && (
           <button
             type="button"
             onClick={() => {
               soundEngine.playUndo();
               onUndo();
+              keepInputFocused();
             }}
             title={
-              mode === 'unlimited'
-                ? 'Undo last word'
-                : `Undo your last word (${chainState.undoRemaining} left)`
+              hasFreeUndo
+                ? 'Free undo (1 per puzzle)'
+                : `Undo last word (-${UNDO_PENALTY_POINTS} pts penalty)`
             }
-            aria-label="Undo last word"
-            className="inline-flex items-center gap-1 h-9 px-2.5 rounded-xl shrink-0 text-xs font-semibold text-ink-muted hover:text-ink hover:bg-surface-secondary active:scale-95 transition-colors"
+            aria-label={
+              hasFreeUndo
+                ? 'Free undo last word'
+                : `Undo last word for ${UNDO_PENALTY_POINTS} points penalty`
+            }
+            className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl shrink-0 text-xs font-semibold hover:bg-surface-secondary active:scale-95 transition-colors ${
+              hasFreeUndo
+                ? 'text-ink-muted hover:text-ink'
+                : 'text-amber-700 dark:text-amber-300'
+            }`}
           >
             <Undo2 className="w-3.5 h-3.5" />
             <span>Undo</span>
-            {mode !== 'unlimited' && (
-              <span className="font-mono text-[10px] opacity-75">
-                ({chainState.undoRemaining})
-              </span>
-            )}
+            <span className="font-mono text-[10px] opacity-85">
+              {hasFreeUndo ? '(free)' : `(-${UNDO_PENALTY_POINTS})`}
+            </span>
           </button>
         )}
 
@@ -223,6 +247,7 @@ export const StitchInput: React.FC<StitchInputProps> = ({
             onClick={() => {
               soundEngine.playUiClick();
               onResetUnlimited();
+              keepInputFocused();
             }}
             title="Restart this word"
             aria-label="Restart this word"

@@ -1,17 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { motion, animate } from 'framer-motion';
-import { Flame, Trophy } from 'lucide-react';
+import { Flame } from 'lucide-react';
 import {
   ChainState,
   MAX_STITCHES,
   getRankTier,
 } from '../engine/gameLogic';
 import { TIER_STYLES } from '../lib/themeTokens';
-import { soundEngine } from '../lib/soundEngine';
 
 interface ScoreBannerProps {
   chainState: ChainState;
-  onOpenResults: () => void;
 }
 
 const AnimatedScore: React.FC<{ value: number }> = ({ value }) => {
@@ -34,10 +32,7 @@ const AnimatedScore: React.FC<{ value: number }> = ({ value }) => {
   );
 };
 
-export const ScoreBanner: React.FC<ScoreBannerProps> = ({
-  chainState,
-  onOpenResults,
-}) => {
+export const ScoreBanner: React.FC<ScoreBannerProps> = ({ chainState }) => {
   const rank = getRankTier(chainState.totalScore);
   const progressPct = Math.min(
     100,
@@ -74,55 +69,42 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
             </motion.span>
           )}
 
-          {chainState.isComplete ? (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                onOpenResults();
-              }}
-              className="theme-transition inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface border border-border hover:bg-surface-secondary text-xs font-bold text-ink active:scale-95"
-            >
-              <Trophy className="w-3.5 h-3.5 text-[#16593C] dark:text-[#7FDAB0]" />
-              <span>Results</span>
-            </button>
-          ) : (
-            <div
-              className="flex items-center gap-1.5"
-              aria-label={`${chainState.stitches.length} of ${MAX_STITCHES} stitches completed`}
-            >
-              {Array.from({ length: MAX_STITCHES }).map((_, idx) => {
-                const stitch = chainState.stitches[idx];
-                const isCurrent = idx === chainState.stitches.length;
-                if (stitch) {
-                  return (
-                    <motion.span
-                      key={idx}
-                      initial={{ scale: 0.5 }}
-                      animate={{ scale: 1 }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 500,
-                        damping: 22,
-                      }}
-                      title={`Stitch ${idx + 1}: ${stitch.width}-letter (+${stitch.points})`}
-                      className={`w-2.5 h-2.5 rounded-full ${TIER_STYLES[stitch.tier].dotBg}`}
-                    />
-                  );
-                }
+          {/* 5 Stitch Progress Dots */}
+          <div
+            className="flex items-center gap-1.5"
+            aria-label={`${chainState.stitches.length} of ${MAX_STITCHES} stitches completed`}
+          >
+            {Array.from({ length: MAX_STITCHES }).map((_, idx) => {
+              const stitch = chainState.stitches[idx];
+              const isCurrent = idx === chainState.stitches.length;
+              if (stitch) {
                 return (
-                  <span
+                  <motion.span
                     key={idx}
-                    className={`w-2 h-2 rounded-full transition-colors ${
-                      isCurrent
-                        ? 'bg-ink/35'
-                        : 'bg-border-lip/70 dark:bg-border'
-                    }`}
+                    initial={{ scale: 0.5 }}
+                    animate={{ scale: 1 }}
+                    transition={{
+                      type: 'spring',
+                      stiffness: 500,
+                      damping: 22,
+                    }}
+                    title={`Stitch ${idx + 1}: ${stitch.width}-letter (+${stitch.points})`}
+                    className={`w-2.5 h-2.5 rounded-full ${TIER_STYLES[stitch.tier].dotBg}`}
                   />
                 );
-              })}
-            </div>
-          )}
+              }
+              return (
+                <span
+                  key={idx}
+                  className={`w-2 h-2 rounded-full transition-colors ${
+                    isCurrent
+                      ? 'bg-ink/35'
+                      : 'bg-border-lip/70 dark:bg-border'
+                  }`}
+                />
+              );
+            })}
+          </div>
         </div>
       </div>
 
