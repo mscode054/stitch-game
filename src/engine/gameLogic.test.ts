@@ -666,7 +666,7 @@ describe('STITCH scoring, momentum multiplier, and loop closure', () => {
     expect(share).toContain('STITCH #42 • PILLOW');
     expect(share).toContain('345 pts • 🥇 Tapestry (Top 7%)');
     expect(share).toContain('🧵 3️⃣ 🔄');
-    expect(share).toContain('Play at https://stitchgame.io');
+    expect(share).toContain('Play at https://stitchgame.io/?p=42&beat=345');
 
     const shareCustom = formatShareText({
       puzzleNumber: 13,
@@ -677,11 +677,28 @@ describe('STITCH scoring, momentum multiplier, and loop closure', () => {
       stitches: [],
       loopClosed: false,
       mode: 'daily',
-      siteUrl: 'https://stitch-game.playstitch.workers.dev',
+      siteUrl: 'https://stitch-game.playstitch.workers.dev/',
+      rarityLine: '✨ Rarest seam: -ER (used by 8.2% of players)',
     });
     expect(shareCustom).toContain(
+      '✨ Rarest seam: -ER (used by 8.2% of players)\nPlay at https://stitch-game.playstitch.workers.dev/?p=13&beat=231'
+    );
+
+    const shareArchive = formatShareText({
+      puzzleNumber: 13,
+      starterWord: 'TUBER',
+      score: 231,
+      rank: getRankTier(231),
+      percentile: null,
+      stitches: [],
+      loopClosed: false,
+      mode: 'archive',
+      siteUrl: 'https://stitch-game.playstitch.workers.dev',
+    });
+    expect(shareArchive).toContain(
       'Play at https://stitch-game.playstitch.workers.dev'
     );
+    expect(shareArchive).not.toContain('?p=');
 
     // Archive puzzle lookup matches daily puzzle info for Dec 13 (#13)
     const dec13 = new Date('2026-12-13T12:00:00Z');

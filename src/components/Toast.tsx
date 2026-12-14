@@ -25,7 +25,7 @@ export const Toast: React.FC<ToastProps> = ({ toast }) => {
             transition={{ type: 'spring', stiffness: 460, damping: 28 }}
             role="status"
             aria-live="polite"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border shadow-sm max-w-full ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border shadow-sm max-w-full ${
               toast.tone === 'error'
                 ? 'bg-red-500/12 dark:bg-red-500/20 text-red-600 dark:text-red-300 border-red-500/30'
                 : toast.tone === 'success'
@@ -40,7 +40,7 @@ export const Toast: React.FC<ToastProps> = ({ toast }) => {
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             )}
             {toast.tone === 'info' && <Info className="w-3.5 h-3.5 shrink-0" />}
-            <span className="truncate">{toast.text}</span>
+            <span className="text-center leading-snug">{toast.text}</span>
           </motion.div>
         )}
       </AnimatePresence>

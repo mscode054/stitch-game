@@ -75,7 +75,7 @@ export const Header: React.FC<HeaderProps> = ({
               {mode === 'daily'
                 ? `#${puzzleNumber}`
                 : mode === 'archive'
-                  ? `#${puzzleNumber}`
+                  ? `Archive #${puzzleNumber}`
                   : 'Unlimited'}
             </span>
             <button

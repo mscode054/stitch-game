@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Award, Flame, RefreshCw, X } from 'lucide-react';
-import { PlayerStats } from '../lib/storage';
+import { PlayerStats, getEffectiveCurrentStreak } from '../lib/storage';
+import { getUtcDateString } from '../engine/dictionary';
 import { soundEngine } from '../lib/soundEngine';
 
 interface StatsModalProps {
@@ -97,7 +98,11 @@ export const StatsModal: React.FC<StatsModalProps> = ({
             <div className="mt-4 grid grid-cols-4 gap-2">
               {[
                 { label: 'Played', value: stats.played },
-                { label: 'Streak', value: stats.currentStreak, icon: Flame },
+                {
+                  label: 'Streak',
+                  value: getEffectiveCurrentStreak(stats, getUtcDateString()),
+                  icon: Flame,
+                },
                 { label: 'Best Streak', value: stats.bestStreak },
                 { label: 'Avg Score', value: avgScore },
               ].map((kpi) => (

@@ -97,6 +97,10 @@ export function getContinuationsForPrefix(prefix: string): readonly string[] {
   return results;
 }
 
+export function getSeamContinuationCount(seam: string): number {
+  return getContinuationsForPrefix(seam).length;
+}
+
 export function isValidWord(word: string): boolean {
   const normalized = word.trim().toUpperCase();
   if (normalized.length < 3 || !/^[A-Z]+$/.test(normalized)) {

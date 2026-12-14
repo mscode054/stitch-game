@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createInitialChainState } from '../engine/gameLogic';
 import {
+  getEffectiveCurrentStreak,
   getInitialTheme,
   getOrCreateClientId,
   getSoundMuted,
@@ -159,5 +160,45 @@ describe('Storage, Streaks & Persistence', () => {
     const id2 = getOrCreateClientId();
     expect(id1.length).toBeGreaterThanOrEqual(4);
     expect(id1).toBe(id2);
+  });
+
+  it('computes getEffectiveCurrentStreak accurately for today, yesterday, and stale streaks', () => {
+    const baseStats = {
+      ...loadPlayerStats(),
+      currentStreak: 4,
+      bestStreak: 4,
+    };
+
+    // Completed today -> active
+    expect(
+      getEffectiveCurrentStreak(
+        { ...baseStats, lastCompletedDateKey: '2026-12-15' },
+        '2026-12-15'
+      )
+    ).toBe(4);
+
+    // Completed yesterday -> still active while today isn't done yet
+    expect(
+      getEffectiveCurrentStreak(
+        { ...baseStats, lastCompletedDateKey: '2026-12-14' },
+        '2026-12-15'
+      )
+    ).toBe(4);
+
+    // Missed yesterday (2+ days old) -> effective streak is 0
+    expect(
+      getEffectiveCurrentStreak(
+        { ...baseStats, lastCompletedDateKey: '2026-12-13' },
+        '2026-12-15'
+      )
+    ).toBe(0);
+
+    // No completed date -> 0
+    expect(
+      getEffectiveCurrentStreak(
+        { ...baseStats, lastCompletedDateKey: null },
+        '2026-12-15'
+      )
+    ).toBe(0);
   });
 });

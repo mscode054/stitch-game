@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
   ChainState,
@@ -38,6 +39,12 @@ import {
   saveTheme,
 } from './lib/storage';
 import {
+  ChallengeResolution,
+  parseChallengeParams,
+  resolveIncomingChallenge,
+  stripChallengeParamsFromUrl,
+} from './lib/challenge';
+import {
   DailyCompletionSummary,
   leaderboardService,
 } from './services/leaderboardService';
@@ -56,18 +63,54 @@ import { AdSlot } from './components/AdSlot';
 export function App() {
   const dailyInfo = useMemo(() => getDailyPuzzleInfo(), []);
 
+  const initialDailyRun = useMemo(
+    () => loadDailyRun(dailyInfo.dateKey, dailyInfo.starterWord),
+    [dailyInfo.dateKey, dailyInfo.starterWord]
+  );
+
+  const initialChallenge = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return {
+        resolution: { kind: 'none' } as ChallengeResolution,
+        hadParams: false,
+      };
+    }
+    const { challenge, hasChallengeQueryKeys } = parseChallengeParams(
+      window.location.search
+    );
+    const resolution = resolveIncomingChallenge(
+      challenge,
+      dailyInfo.puzzleNumber,
+      Boolean(initialDailyRun?.state.isComplete)
+    );
+    return { resolution, hadParams: hasChallengeQueryKeys };
+  }, [dailyInfo.puzzleNumber, initialDailyRun]);
+
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [muted, setMuted] = useState<boolean>(() => getSoundMuted());
   const [mode, setMode] = useState<GameMode>('daily');
   const [activeView, setActiveView] = useState<'home' | 'board' | 'results'>(
-    'home'
+    () => {
+      if (initialChallenge.resolution.kind === 'active_today') return 'board';
+      if (initialChallenge.resolution.kind === 'already_completed_today') {
+        return 'results';
+      }
+      return 'home';
+    }
   );
 
   const [dailyState, setDailyState] = useState<ChainState>(() => {
-    const saved = loadDailyRun(dailyInfo.dateKey, dailyInfo.starterWord);
-    if (saved) return saved.state;
+    if (initialDailyRun) return initialDailyRun.state;
     return createInitialChainState(dailyInfo.starterWord, 'daily');
   });
+  const [dailySubmitted, setDailySubmitted] = useState<boolean>(() =>
+    Boolean(initialDailyRun?.submittedToLeaderboard)
+  );
+  const [challengeResolution] = useState<ChallengeResolution>(
+    () => initialChallenge.resolution
+  );
+  const [challengeNoticeDismissed, setChallengeNoticeDismissed] =
+    useState(false);
 
   const [archiveRuns, setArchiveRuns] = useState<
     Record<number, PersistedArchiveRun>
@@ -103,6 +146,17 @@ export function App() {
 
   const toastTimerRef = useRef<number | null>(null);
   const resultsTimerRef = useRef<number | null>(null);
+  const inFlightSubmitKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      initialChallenge.hadParams
+    ) {
+      const cleaned = stripChallengeParamsFromUrl(window.location.href);
+      window.history.replaceState({}, '', cleaned);
+    }
+  }, [initialChallenge.hadParams]);
 
   useEffect(() => {
     saveTheme(theme);
@@ -159,29 +213,101 @@ export function App() {
   );
 
   useEffect(() => {
-    if (!activeState.isComplete || mode === 'unlimited') return;
+    if (!activeState.isComplete) {
+      setCompletionSummary(null);
+      return;
+    }
+
+    if (mode === 'unlimited') {
+      setCompletionSummary(leaderboardService.buildLocalSummary(activeState));
+      return;
+    }
+
     let cancelled = false;
+    const isAlreadySubmitted =
+      mode === 'daily'
+        ? dailySubmitted
+        : Boolean(archiveRuns[activePuzzleNumber]?.submittedToLeaderboard);
+
+    if (isAlreadySubmitted) {
+      void leaderboardService
+        .getDailySummary(activePuzzleNumber, activeState)
+        .then((summary) => {
+          if (!cancelled) setCompletionSummary(summary);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const submitKey = `${mode}:${activePuzzleNumber}`;
+    if (inFlightSubmitKeyRef.current === submitKey) {
+      return;
+    }
+    inFlightSubmitKeyRef.current = submitKey;
+
     void leaderboardService
       .submitDailyScore(activePuzzleNumber, activeState, {
         dateKey: activeDateKey,
         mode,
       })
       .then((submittedSummary) => {
-        if (cancelled) return;
+        if (inFlightSubmitKeyRef.current === submitKey) {
+          inFlightSubmitKeyRef.current = null;
+        }
         if (submittedSummary) {
-          setCompletionSummary(submittedSummary);
+          if (mode === 'daily') {
+            setDailySubmitted(true);
+            saveDailyRun({
+              dateKey: dailyInfo.dateKey,
+              puzzleNumber: dailyInfo.puzzleNumber,
+              state: activeState,
+              recordedInStats: true,
+              submittedToLeaderboard: true,
+            });
+          } else if (
+            mode === 'archive' &&
+            activeArchivePuzzleNumber !== null &&
+            activeArchiveInfo
+          ) {
+            const updatedRun: PersistedArchiveRun = {
+              puzzleNumber: activeArchivePuzzleNumber,
+              dateKey: activeArchiveInfo.dateKey,
+              state: activeState,
+              submittedToLeaderboard: true,
+            };
+            saveArchiveRun(updatedRun);
+            setArchiveRuns((prev) => ({
+              ...prev,
+              [activeArchivePuzzleNumber]: updatedRun,
+            }));
+          }
+          if (!cancelled) setCompletionSummary(submittedSummary);
           return;
         }
+
         return leaderboardService
           .getDailySummary(activePuzzleNumber, activeState)
           .then((fallback) => {
             if (!cancelled) setCompletionSummary(fallback);
           });
       });
+
     return () => {
       cancelled = true;
     };
-  }, [activeDateKey, activePuzzleNumber, activeState, mode]);
+  }, [
+    activeArchiveInfo,
+    activeArchivePuzzleNumber,
+    activeDateKey,
+    activePuzzleNumber,
+    activeState,
+    archiveRuns,
+    dailyInfo.dateKey,
+    dailyInfo.puzzleNumber,
+    dailySubmitted,
+    mode,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -325,6 +451,7 @@ export function App() {
         puzzleNumber: dailyInfo.puzzleNumber,
         state: nextState,
         recordedInStats: nextState.isComplete,
+        submittedToLeaderboard: dailySubmitted,
       });
 
       if (nextState.isComplete) {
@@ -339,38 +466,17 @@ export function App() {
     }
 
     if (nextState.isComplete) {
-      if (mode === 'daily' || mode === 'archive') {
-        void leaderboardService
-          .submitDailyScore(activePuzzleNumber, nextState, {
-            dateKey: activeDateKey,
-            mode,
-          })
-          .then((summary) => {
-            if (summary) {
-              setCompletionSummary(summary);
-            } else {
-              void leaderboardService
-                .getDailySummary(activePuzzleNumber, nextState)
-                .then(setCompletionSummary);
-            }
-          });
-      } else {
-        void leaderboardService
-          .getDailySummary(activePuzzleNumber, nextState)
-          .then(setCompletionSummary);
-      }
-
+      setCompletionSummary(null);
       if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
       resultsTimerRef.current = window.setTimeout(() => {
         setActiveView('results');
       }, 700);
     }
   }, [
-    activeDateKey,
-    activePuzzleNumber,
     activeState,
     dailyInfo.dateKey,
     dailyInfo.puzzleNumber,
+    dailySubmitted,
     inputValue,
     mode,
     setActiveState,
@@ -416,39 +522,42 @@ export function App() {
 
   const handlePlayDaily = useCallback(() => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
+    if (mode !== 'daily') {
+      setCompletionSummary(null);
+    }
     setMode('daily');
     setActiveView('board');
     setInputValue('');
     setToast(null);
     maybeShowFirstTutorial();
-  }, [maybeShowFirstTutorial]);
+  }, [maybeShowFirstTutorial, mode]);
 
-  const handleViewDailyResults = useCallback(async () => {
+  const handleViewDailyResults = useCallback(() => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
+    if (mode !== 'daily') {
+      setCompletionSummary(null);
+    }
     setMode('daily');
     setActiveView('results');
-    const summary = await leaderboardService.getDailySummary(
-      dailyInfo.puzzleNumber,
-      dailyState
-    );
-    setCompletionSummary(summary);
-  }, [dailyInfo.puzzleNumber, dailyState]);
+  }, [mode]);
 
   const handleBackToDailyFromResults = useCallback(() => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
     if (mode === 'daily') {
       setActiveView('home');
     } else {
+      setCompletionSummary(null);
       setMode('daily');
-      setActiveView(dailyState.isComplete ? 'board' : 'board');
+      setActiveView('board');
     }
     setInputValue('');
     setToast(null);
-  }, [dailyState.isComplete, mode]);
+  }, [mode]);
 
   const handleSelectArchivePuzzle = useCallback(
     (puzzleNumber: number) => {
       if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
+      setCompletionSummary(null);
       setActiveArchivePuzzleNumber(puzzleNumber);
       setMode('archive');
       setActiveView('board');
@@ -462,6 +571,7 @@ export function App() {
 
   const handleStartUnlimited = useCallback(() => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
+    setCompletionSummary(null);
     setUnlimitedState(
       createInitialChainState(
         getRandomStarterWord(activeState.starterWord),
@@ -477,6 +587,7 @@ export function App() {
 
   const handleResetUnlimited = useCallback(() => {
     if (mode !== 'unlimited') return;
+    setCompletionSummary(null);
     setUnlimitedState(
       createInitialChainState(unlimitedState.starterWord, 'unlimited')
     );
@@ -486,12 +597,47 @@ export function App() {
 
   const handleOpenResults = useCallback(async () => {
     setActiveView('results');
-    const summary = await leaderboardService.getDailySummary(
-      activePuzzleNumber,
-      activeState
-    );
-    setCompletionSummary(summary);
-  }, [activePuzzleNumber, activeState]);
+    if (mode === 'unlimited') {
+      setCompletionSummary(leaderboardService.buildLocalSummary(activeState));
+      return;
+    }
+    if (!completionSummary) {
+      const summary = await leaderboardService.getDailySummary(
+        activePuzzleNumber,
+        activeState
+      );
+      setCompletionSummary(summary);
+    }
+  }, [activePuzzleNumber, activeState, completionSummary, mode]);
+
+  const activeChallengeBannerText = useMemo(() => {
+    if (challengeNoticeDismissed) return null;
+    if (challengeResolution.kind === 'stale') {
+      return `That challenge was for STITCH #${challengeResolution.challengePuzzleNumber} — try today's STITCH #${challengeResolution.todayPuzzleNumber}!`;
+    }
+    if (
+      challengeResolution.kind === 'active_today' &&
+      activeView === 'board' &&
+      mode === 'daily' &&
+      !dailyState.isComplete
+    ) {
+      return `🎯 A friend scored ${challengeResolution.beatScore} pts on STITCH #${challengeResolution.puzzleNumber} — can you beat it?`;
+    }
+    return null;
+  }, [
+    activeView,
+    challengeNoticeDismissed,
+    challengeResolution,
+    dailyState.isComplete,
+    mode,
+  ]);
+
+  const resultsChallengeBeatScore =
+    mode === 'daily' &&
+    (challengeResolution.kind === 'active_today' ||
+      challengeResolution.kind === 'already_completed_today')
+      ? challengeResolution.beatScore
+      : null;
 
   return (
     <div className="min-h-[100dvh] w-full bg-canvas text-ink theme-transition flex flex-col">
@@ -512,6 +658,23 @@ export function App() {
           onOpenHelp={() => setShowHelp(true)}
         />
 
+        {activeChallengeBannerText && activeView !== 'results' && (
+          <div
+            role="status"
+            className="w-full rounded-2xl bg-[#E1EFF9] dark:bg-[#192C3D] border border-[#C5DFF2] dark:border-[#25435E] text-[#174E78] dark:text-[#8FD0FA] px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold"
+          >
+            <span className="leading-snug">{activeChallengeBannerText}</span>
+            <button
+              type="button"
+              onClick={() => setChallengeNoticeDismissed(true)}
+              aria-label="Dismiss challenge notice"
+              className="w-6 h-6 rounded-lg inline-flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {activeView === 'home' ? (
           <HomeView
             puzzleNumber={dailyInfo.puzzleNumber}
@@ -520,7 +683,7 @@ export function App() {
             stats={stats}
             archiveCompletedCount={archiveCompletedCount}
             onPlayDaily={handlePlayDaily}
-            onViewDailyResults={() => void handleViewDailyResults()}
+            onViewDailyResults={handleViewDailyResults}
             onPlayUnlimited={handleStartUnlimited}
             onOpenArchive={() => setShowArchive(true)}
             onOpenStats={() => setShowStats(true)}
@@ -533,6 +696,7 @@ export function App() {
             puzzleNumber={activePuzzleNumber}
             summary={completionSummary}
             stats={stats}
+            challengeBeatScore={resultsChallengeBeatScore}
             onBackToBoard={() => setActiveView('board')}
             onBackToDaily={handleBackToDailyFromResults}
             onOpenArchive={() => setShowArchive(true)}

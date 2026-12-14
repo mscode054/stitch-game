@@ -20,8 +20,15 @@ export interface PuzzleAggregate {
 }
 
 export interface ScoreRepository {
-  recordSubmission(payload: ScoreSubmissionPayload): Promise<PuzzleAggregate>;
-  getAggregate(puzzleNumber: number): Promise<PuzzleAggregate>;
+  recordSubmission?(payload: ScoreSubmissionPayload): Promise<PuzzleAggregate>;
+  getAggregate?(puzzleNumber: number): Promise<PuzzleAggregate>;
+  getStats?(
+    puzzleNumber: number,
+    playerScore: number | null
+  ): Promise<PuzzleStatsResponse>;
+  recordSubmissionAndGetStats?(
+    payload: ScoreSubmissionPayload
+  ): Promise<PuzzleStatsResponse>;
 }
 
 /**
@@ -84,63 +91,76 @@ export class SupabaseScoreRepository implements ScoreRepository {
     return headers;
   }
 
-  public async getAggregate(puzzleNumber: number): Promise<PuzzleAggregate> {
-    const url = `${this.baseUrl}/rest/v1/stitch_scores?puzzle_number=eq.${puzzleNumber}&select=client_id,score,seams,loop_closed,created_at`;
-    const res = await fetch(url, { headers: this.headers() });
-    if (!res.ok) {
-      throw new Error(`Supabase GET failed (${res.status})`);
-    }
-    const rows = (await res.json()) as Array<{
-      client_id: string;
-      score: number;
-      seams: string[];
-      loop_closed: boolean;
-      created_at: string;
-    }>;
-
-    const submissions: Record<string, StoredSubmission> = {};
-    for (const row of rows) {
-      submissions[row.client_id] = {
-        clientId: row.client_id,
-        score: row.score,
-        seams: Array.isArray(row.seams) ? row.seams : [],
-        loopClosed: Boolean(row.loop_closed),
-        submittedAt: row.created_at,
-      };
-    }
-
+  private normalizeRpcResponse(
+    puzzleNumber: number,
+    raw: Partial<PuzzleStatsResponse> | null | undefined
+  ): PuzzleStatsResponse {
     return {
-      puzzleNumber,
-      submissions,
+      puzzleNumber:
+        typeof raw?.puzzleNumber === 'number' ? raw.puzzleNumber : puzzleNumber,
+      totalPlayers: typeof raw?.totalPlayers === 'number' ? raw.totalPlayers : 0,
+      loopsClosed: typeof raw?.loopsClosed === 'number' ? raw.loopsClosed : 0,
+      betterThanPct:
+        typeof raw?.betterThanPct === 'number' ? raw.betterThanPct : null,
+      topPercentile:
+        typeof raw?.topPercentile === 'number' ? raw.topPercentile : null,
+      distributionCurve: Array.isArray(raw?.distributionCurve)
+        ? raw.distributionCurve
+        : [],
+      seamCounts:
+        raw?.seamCounts && typeof raw.seamCounts === 'object'
+          ? raw.seamCounts
+          : {},
       source: 'supabase',
     };
   }
 
-  public async recordSubmission(
-    payload: ScoreSubmissionPayload
-  ): Promise<PuzzleAggregate> {
-    const url = `${this.baseUrl}/rest/v1/stitch_scores?on_conflict=puzzle_number,client_id`;
+  public async getStats(
+    puzzleNumber: number,
+    playerScore: number | null
+  ): Promise<PuzzleStatsResponse> {
+    const url = `${this.baseUrl}/rest/v1/rpc/get_stitch_puzzle_stats`;
     const res = await fetch(url, {
       method: 'POST',
-      headers: this.headers({
-        Prefer: 'resolution=ignore-duplicates,return=minimal',
-      }),
+      headers: this.headers(),
       body: JSON.stringify({
-        puzzle_number: payload.puzzleNumber,
-        date_key: payload.dateKey,
-        client_id: payload.clientId,
-        score: payload.score,
-        seams: payload.seams,
-        loop_closed: payload.loopClosed,
-        mode: payload.mode,
+        p_puzzle_number: puzzleNumber,
+        p_player_score: playerScore,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(
+        `Supabase RPC get_stitch_puzzle_stats failed (${res.status})`
+      );
+    }
+    const raw = (await res.json()) as Partial<PuzzleStatsResponse> | null;
+    return this.normalizeRpcResponse(puzzleNumber, raw);
+  }
+
+  public async recordSubmissionAndGetStats(
+    payload: ScoreSubmissionPayload
+  ): Promise<PuzzleStatsResponse> {
+    const url = `${this.baseUrl}/rest/v1/rpc/submit_stitch_score`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({
+        p_puzzle_number: payload.puzzleNumber,
+        p_date_key: payload.dateKey,
+        p_client_id: payload.clientId,
+        p_score: payload.score,
+        p_seams: payload.seams,
+        p_loop_closed: payload.loopClosed,
+        p_mode: payload.mode,
       }),
     });
 
     if (!res.ok) {
-      throw new Error(`Supabase POST failed (${res.status})`);
+      throw new Error(`Supabase RPC submit_stitch_score failed (${res.status})`);
     }
 
-    return this.getAggregate(payload.puzzleNumber);
+    const raw = (await res.json()) as Partial<PuzzleStatsResponse> | null;
+    return this.normalizeRpcResponse(payload.puzzleNumber, raw);
   }
 }
 
@@ -175,8 +195,12 @@ export function buildPuzzleStatsResponse(
   const entries = Object.values(aggregate.submissions);
   const scores = entries.map((e) => e.score);
   const seamCounts: Record<string, number> = {};
+  let loopsClosed = 0;
 
   for (const entry of entries) {
+    if (entry.loopClosed) {
+      loopsClosed += 1;
+    }
     for (const seam of entry.seams) {
       seamCounts[seam] = (seamCounts[seam] ?? 0) + 1;
     }
@@ -190,6 +214,7 @@ export function buildPuzzleStatsResponse(
   return {
     puzzleNumber: aggregate.puzzleNumber,
     totalPlayers: entries.length,
+    loopsClosed,
     betterThanPct: standing.betterThanPct,
     topPercentile: standing.topPercentile,
     distributionCurve: computeEmpiricalKdeCurve(scores),
@@ -285,11 +310,20 @@ export async function handleScoresRequest(params: {
         ? Math.round(parsedScore)
         : null;
 
-    const aggregate = await params.repository.getAggregate(puzzleNumber);
-    return {
-      status: 200,
-      body: buildPuzzleStatsResponse(aggregate, playerScore),
-    };
+    if (params.repository.getStats) {
+      return {
+        status: 200,
+        body: await params.repository.getStats(puzzleNumber, playerScore),
+      };
+    }
+    if (params.repository.getAggregate) {
+      const aggregate = await params.repository.getAggregate(puzzleNumber);
+      return {
+        status: 200,
+        body: buildPuzzleStatsResponse(aggregate, playerScore),
+      };
+    }
+    return { status: 500, body: { error: 'Repository misconfigured.' } };
   }
 
   if (params.method === 'POST') {
@@ -305,11 +339,20 @@ export async function handleScoresRequest(params: {
       return { status: 400, body: { error: check.error } };
     }
 
-    const aggregate = await params.repository.recordSubmission(check.payload);
-    return {
-      status: 200,
-      body: buildPuzzleStatsResponse(aggregate, check.payload.score),
-    };
+    if (params.repository.recordSubmissionAndGetStats) {
+      return {
+        status: 200,
+        body: await params.repository.recordSubmissionAndGetStats(check.payload),
+      };
+    }
+    if (params.repository.recordSubmission) {
+      const aggregate = await params.repository.recordSubmission(check.payload);
+      return {
+        status: 200,
+        body: buildPuzzleStatsResponse(aggregate, check.payload.score),
+      };
+    }
+    return { status: 500, body: { error: 'Repository misconfigured.' } };
   }
 
   return { status: 405, body: { error: 'Method not allowed.' } };

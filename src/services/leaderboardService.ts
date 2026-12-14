@@ -4,6 +4,7 @@ import {
   getHighlightSeam,
   HighlightSeamInfo,
 } from '../engine/gameLogic';
+import { getSeamContinuationCount } from '../engine/dictionary';
 import { featureFlags } from '../config/featureFlags';
 import { getOrCreateClientId } from '../lib/storage';
 import {
@@ -11,12 +12,18 @@ import {
   ScoreSubmissionPayload,
 } from '../shared/apiTypes';
 
+export type SeamRarityInfo =
+  | { mode: 'crowd'; seam: string; percentage: number }
+  | { mode: 'dictionary'; seam: string; wordCount: number };
+
 export interface DailyCompletionSummary {
   percentile: number | null;
   betterThanPct: number | null;
   totalPlayers: number;
+  loopsClosed: number;
   distributionCurve: number[];
   highlightSeam: HighlightSeamInfo | null;
+  seamRarity: SeamRarityInfo | null;
   isLiveData: boolean;
   source: PuzzleStatsResponse['source'];
 }
@@ -31,6 +38,7 @@ export interface LeaderboardService {
     state: ChainState,
     options?: { dateKey?: string; mode?: 'daily' | 'archive' }
   ): Promise<DailyCompletionSummary | null>;
+  buildLocalSummary(state: ChainState): DailyCompletionSummary;
   getSeamRarityScore(
     seam: string,
     liveSeamCounts?: Record<string, number>,
@@ -110,6 +118,58 @@ class HybridLeaderboardService implements LeaderboardService {
     return score;
   }
 
+  private computeSeamRarity(
+    state: ChainState,
+    totalPlayers: number,
+    seamCounts: Record<string, number>,
+    isLiveData: boolean
+  ): SeamRarityInfo | null {
+    if (state.stitches.length === 0) return null;
+
+    if (isLiveData && totalPlayers >= 20) {
+      let chosen = state.stitches[0];
+      let minCount = Number.POSITIVE_INFINITY;
+      for (const s of state.stitches) {
+        const count = Math.max(1, seamCounts[s.seam] ?? 1);
+        if (
+          count < minCount ||
+          (count === minCount && s.width > chosen.width)
+        ) {
+          minCount = count;
+          chosen = s;
+        }
+      }
+      const percentage = Math.max(
+        0.1,
+        Number(((minCount / totalPlayers) * 100).toFixed(1))
+      );
+      return {
+        mode: 'crowd',
+        seam: chosen.seam,
+        percentage,
+      };
+    }
+
+    let sharpest = state.stitches[0];
+    let lowestWords = Number.POSITIVE_INFINITY;
+    for (const s of state.stitches) {
+      const wordCount = getSeamContinuationCount(s.seam);
+      if (
+        wordCount < lowestWords ||
+        (wordCount === lowestWords && s.width > sharpest.width)
+      ) {
+        lowestWords = wordCount;
+        sharpest = s;
+      }
+    }
+
+    return {
+      mode: 'dictionary',
+      seam: sharpest.seam,
+      wordCount: lowestWords,
+    };
+  }
+
   private buildSummaryFromStats(
     stats: PuzzleStatsResponse,
     state: ChainState,
@@ -126,11 +186,22 @@ class HybridLeaderboardService implements LeaderboardService {
       percentile: stats.topPercentile,
       betterThanPct: stats.betterThanPct,
       totalPlayers: stats.totalPlayers,
+      loopsClosed: typeof stats.loopsClosed === 'number' ? stats.loopsClosed : 0,
       distributionCurve: stats.distributionCurve,
       highlightSeam,
+      seamRarity: this.computeSeamRarity(
+        state,
+        stats.totalPlayers,
+        stats.seamCounts ?? {},
+        isLiveData
+      ),
       isLiveData,
       source: stats.source,
     };
+  }
+
+  public buildLocalSummary(state: ChainState): DailyCompletionSummary {
+    return this.buildOfflineSummary(state);
   }
 
   private buildOfflineSummary(state: ChainState): DailyCompletionSummary {
@@ -145,8 +216,10 @@ class HybridLeaderboardService implements LeaderboardService {
       percentile,
       betterThanPct: Math.max(1, Math.min(99, 100 - percentile)),
       totalPlayers: 1,
+      loopsClosed: state.loopBonus?.closed ? 1 : 0,
       distributionCurve: [],
       highlightSeam,
+      seamRarity: this.computeSeamRarity(state, 1, {}, false),
       isLiveData: false,
       source: 'offline-fallback',
     };

@@ -722,6 +722,7 @@ export function formatShareText(params: {
   loopClosed: boolean;
   mode: GameMode;
   siteUrl?: string;
+  rarityLine?: string | null;
 }): string {
   const headerTag =
     params.mode === 'daily'
@@ -738,14 +739,24 @@ export function formatShareText(params: {
   const percentilePart =
     params.percentile !== null ? ` (Top ${params.percentile}%)` : '';
   const rawUrl = (params.siteUrl ?? 'https://stitchgame.io').trim();
-  const playUrl = /^https?:\/\//i.test(rawUrl)
-    ? rawUrl
-    : `https://${rawUrl}`;
+  const baseUrl = (/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`).replace(
+    /\/+$/,
+    ''
+  );
+  const playUrl =
+    params.mode === 'daily'
+      ? `${baseUrl}/?p=${params.puzzleNumber}&beat=${params.score}`
+      : baseUrl;
 
-  return [
+  const lines = [
     `${headerTag} • ${params.starterWord}`,
     `${params.score} pts • ${params.rank.emoji} ${params.rank.name}${percentilePart}`,
     `🧵 ${stitchEmojis}${loopEmoji}`,
-    `Play at ${playUrl}`,
-  ].join('\n');
+  ];
+  if (params.rarityLine && params.rarityLine.trim()) {
+    lines.push(params.rarityLine.trim());
+  }
+  lines.push(`Play at ${playUrl}`);
+
+  return lines.join('\n');
 }

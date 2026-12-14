@@ -11,6 +11,7 @@ export interface ScoreSubmissionPayload {
 export interface PuzzleStatsResponse {
   puzzleNumber: number;
   totalPlayers: number;
+  loopsClosed: number;
   betterThanPct: number | null;
   topPercentile: number | null;
   distributionCurve: number[];

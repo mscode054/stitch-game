@@ -27,12 +27,14 @@ export interface PersistedDailyRun {
   puzzleNumber: number;
   state: ChainState;
   recordedInStats: boolean;
+  submittedToLeaderboard?: boolean;
 }
 
 export interface PersistedArchiveRun {
   puzzleNumber: number;
   dateKey: string;
   state: ChainState;
+  submittedToLeaderboard?: boolean;
 }
 
 const KEYS = {
@@ -254,4 +256,24 @@ export function getOrCreateClientId(): string {
 
   safeSet(KEYS.clientId, generated);
   return generated;
+}
+
+/**
+ * Returns the active streak only if the player completed today's or yesterday's
+ * UTC puzzle; otherwise returns 0 so stale streaks don't display as active.
+ */
+export function getEffectiveCurrentStreak(
+  stats: PlayerStats,
+  todayDateKey: string
+): number {
+  if (!stats.lastCompletedDateKey || stats.currentStreak <= 0) {
+    return 0;
+  }
+  if (
+    stats.lastCompletedDateKey === todayDateKey ||
+    stats.lastCompletedDateKey === getPreviousUtcDateKey(todayDateKey)
+  ) {
+    return stats.currentStreak;
+  }
+  return 0;
 }

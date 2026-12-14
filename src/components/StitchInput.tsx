@@ -195,8 +195,8 @@ export const StitchInput: React.FC<StitchInputProps> = ({
             <RefreshCw className="w-3 h-3" />
             <span>
               Optional loop bonus: end with{' '}
-              <strong className="font-mono">{head2}-</strong> or{' '}
-              <strong className="font-mono">{head3}-</strong>
+              <strong className="font-mono">…{head2}</strong> or{' '}
+              <strong className="font-mono">…{head3}</strong>
             </span>
           </span>
         </div>

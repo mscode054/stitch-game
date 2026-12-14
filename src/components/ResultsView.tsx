@@ -15,9 +15,10 @@ import {
   formatShareText,
   getRankTier,
 } from '../engine/gameLogic';
-import { getMillisecondsUntilNextUtcMidnight } from '../engine/dictionary';
+import { getMillisecondsUntilNextUtcMidnight, getUtcDateString } from '../engine/dictionary';
 import { DailyCompletionSummary } from '../services/leaderboardService';
-import { PlayerStats } from '../lib/storage';
+import { PlayerStats, getEffectiveCurrentStreak } from '../lib/storage';
+import { evaluateHeadToHead } from '../lib/challenge';
 import { featureFlags } from '../config/featureFlags';
 import { ShareCard } from './ShareCard';
 import { ScoreDistributionChart } from './ScoreDistributionChart';
@@ -30,6 +31,7 @@ interface ResultsViewProps {
   puzzleNumber: number;
   summary: DailyCompletionSummary | null;
   stats: PlayerStats;
+  challengeBeatScore?: number | null;
   onBackToBoard: () => void;
   onBackToDaily: () => void;
   onOpenArchive: () => void;
@@ -53,6 +55,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   puzzleNumber,
   summary,
   stats,
+  challengeBeatScore = null,
   onBackToBoard,
   onBackToDaily,
   onOpenArchive,
@@ -77,8 +80,20 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const betterThanPct = summary?.betterThanPct ?? null;
   const totalPlayers = summary?.totalPlayers ?? 1;
   const isLiveData = summary?.isLiveData ?? false;
+  const isUnlimited = mode === 'unlimited';
   const averageScore =
     stats.played > 0 ? Math.round(stats.totalScoreSum / stats.played) : 0;
+  const effectiveStreak = getEffectiveCurrentStreak(stats, getUtcDateString());
+  const headToHead =
+    mode === 'daily' && typeof challengeBeatScore === 'number'
+      ? evaluateHeadToHead(chainState.totalScore, challengeBeatScore)
+      : null;
+
+  const rarityLine = summary?.seamRarity
+    ? summary.seamRarity.mode === 'crowd'
+      ? `✨ Rarest seam: -${summary.seamRarity.seam} (used by ${summary.seamRarity.percentage}% of players)`
+      : `✨ Sharpest seam: -${summary.seamRarity.seam} (only ${summary.seamRarity.wordCount} valid ${summary.seamRarity.wordCount === 1 ? 'continuation' : 'continuations'})`
+    : null;
 
   const handleShare = async () => {
     soundEngine.playUiClick();
@@ -87,11 +102,13 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       starterWord: chainState.starterWord,
       score: chainState.totalScore,
       rank,
-      percentile: isLiveData && totalPlayers <= 1 ? null : percentile,
+      percentile:
+        isUnlimited || (isLiveData && totalPlayers <= 1) ? null : percentile,
       stitches: chainState.stitches,
       loopClosed: Boolean(chainState.loopBonus?.closed),
       mode,
       siteUrl: featureFlags.siteUrl,
+      rarityLine,
     });
 
     try {
@@ -159,9 +176,20 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             <span>{rank.name}</span>
           </span>
 
-          {isLiveData && totalPlayers <= 1 ? (
+          {isUnlimited ? (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EAE4F8] dark:bg-[#27203F] border border-[#D4C8F2] dark:border-[#3A305D] text-[#4B328A] dark:text-[#C5B4FA] font-mono text-[11px] font-bold tabular-nums">
+              Best Unlimited: {Math.max(stats.bestUnlimitedScore, chainState.totalScore)} pts
+            </span>
+          ) : summary === null ? (
+            <span
+              aria-label="Loading puzzle ranking"
+              className="inline-flex items-center px-3 py-0.5 rounded-full bg-surface-secondary border border-border text-[11px] font-semibold text-ink-muted animate-pulse"
+            >
+              Loading standing…
+            </span>
+          ) : isLiveData && totalPlayers <= 1 ? (
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#E1EFF9] dark:bg-[#192C3D] border border-[#C5DFF2] dark:border-[#25435E] text-[#174E78] dark:text-[#8FD0FA] font-mono text-[11px] font-bold">
-              1st Player Today
+              {mode === 'archive' ? `1st Solver on #${puzzleNumber}` : '1st Player Today'}
             </span>
           ) : (
             percentile !== null && (
@@ -179,15 +207,40 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           )}
         </div>
 
-        <div className="mt-4 w-full">
-          <ScoreDistributionChart
-            score={chainState.totalScore}
-            betterThanPct={betterThanPct}
-            totalPlayers={totalPlayers}
-            distributionCurve={summary?.distributionCurve ?? []}
-            isLiveData={isLiveData}
-          />
-        </div>
+        {headToHead && (
+          <div
+            className={`mt-3 w-full max-w-[380px] rounded-xl border px-3 py-2 text-xs font-bold text-center ${
+              headToHead.outcome === 'won'
+                ? 'bg-[#DFF1E6] dark:bg-[#173026] border-[#BFE2CD] dark:border-[#244A3B] text-[#16593C] dark:text-[#7FDAB0]'
+                : headToHead.outcome === 'tied'
+                  ? 'bg-[#E1EFF9] dark:bg-[#192C3D] border-[#C5DFF2] dark:border-[#25435E] text-[#174E78] dark:text-[#8FD0FA]'
+                  : 'bg-[#FBF0D9] dark:bg-[#312512] border-[#E8D09B] dark:border-[#4D3B1D] text-[#7D500E] dark:text-[#F4CB7C]'
+            }`}
+          >
+            {headToHead.text}
+          </div>
+        )}
+
+        {!isUnlimited && (
+          <div className="mt-4 w-full">
+            {summary === null ? (
+              <div className="w-full max-w-[360px] mx-auto py-8 flex flex-col items-center justify-center gap-2 rounded-2xl border border-border/60 bg-surface-secondary/35 animate-pulse">
+                <div className="h-3 w-36 rounded bg-surface-secondary" />
+                <div className="h-2.5 w-48 rounded bg-surface-secondary" />
+              </div>
+            ) : (
+              <ScoreDistributionChart
+                score={chainState.totalScore}
+                betterThanPct={betterThanPct}
+                totalPlayers={totalPlayers}
+                distributionCurve={summary.distributionCurve}
+                isLiveData={isLiveData}
+                mode={mode}
+                puzzleNumber={puzzleNumber}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Chain Summary & Highlight Seam */}
@@ -195,6 +248,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         <ShareCard
           chainState={chainState}
           highlightSeam={summary?.highlightSeam ?? null}
+          seamRarity={summary?.seamRarity ?? null}
+          loopsClosed={summary?.loopsClosed ?? 0}
         />
       </div>
 
@@ -272,7 +327,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         </span>
         <div className="w-full rounded-2xl border border-border bg-surface-secondary/45 grid grid-cols-4 divide-x divide-border overflow-hidden">
           {[
-            { label: 'Streak', value: stats.currentStreak },
+            { label: 'Streak', value: effectiveStreak },
             { label: 'Played', value: stats.played },
             { label: 'Average', value: averageScore },
             { label: 'Best', value: stats.bestDailyScore },

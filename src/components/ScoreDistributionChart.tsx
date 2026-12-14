@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { CURVE_MAX_SCORE } from '../shared/apiTypes';
+import type { GameMode } from '../engine/gameLogic';
 
 interface ScoreDistributionChartProps {
   score: number;
@@ -8,6 +9,8 @@ interface ScoreDistributionChartProps {
   totalPlayers: number;
   distributionCurve: number[];
   isLiveData: boolean;
+  mode: GameMode;
+  puzzleNumber: number;
 }
 
 const MEAN = 175;
@@ -51,6 +54,8 @@ export const ScoreDistributionChart: React.FC<ScoreDistributionChartProps> = ({
   totalPlayers,
   distributionCurve,
   isLiveData,
+  mode,
+  puzzleNumber,
 }) => {
   const hasRealCurve = isLiveData && totalPlayers >= 2 && distributionCurve.length >= 2;
   const isFirstPlayer = isLiveData && totalPlayers <= 1;
@@ -187,15 +192,19 @@ export const ScoreDistributionChart: React.FC<ScoreDistributionChartProps> = ({
 
       {isFirstPlayer ? (
         <p className="mt-1 text-xs text-ink-muted text-center">
-          You&apos;re the <strong className="text-ink">1st player</strong> on
-          this puzzle today — share to compare.
+          You&apos;re the <strong className="text-ink">1st player</strong>{' '}
+          {mode === 'archive'
+            ? `on this archive puzzle (#${puzzleNumber})`
+            : 'on this puzzle today'}{' '}
+          — share to compare.
         </p>
       ) : hasRealCurve && betterThanPct !== null ? (
         <p className="mt-1 text-xs text-ink-muted text-center">
           Better than{' '}
-          <strong className="font-bold text-ink">{betterThanPct}%</strong> of{' '}
-          <strong className="font-bold text-ink">{totalPlayers}</strong>{' '}
-          {totalPlayers === 1 ? 'player' : 'players'} on this puzzle.
+          <strong className="font-bold text-ink">{betterThanPct}%</strong> of
+          other players (<strong className="font-bold text-ink">{totalPlayers}</strong>{' '}
+          played)
+          {mode === 'archive' ? ' on this archive puzzle' : ''}.
         </p>
       ) : (
         <p className="mt-1 text-xs text-ink-muted text-center">

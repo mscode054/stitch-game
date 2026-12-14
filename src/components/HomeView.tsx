@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { ChainState, MAX_STITCHES, getRankTier } from '../engine/gameLogic';
 import { getMillisecondsUntilNextUtcMidnight } from '../engine/dictionary';
-import { PlayerStats } from '../lib/storage';
+import { PlayerStats, getEffectiveCurrentStreak } from '../lib/storage';
 import { soundEngine } from '../lib/soundEngine';
 
 interface HomeViewProps {
@@ -91,6 +91,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const pastCount = Math.max(0, puzzleNumber - 1);
   const averageScore =
     stats.played > 0 ? Math.round(stats.totalScoreSum / stats.played) : 0;
+  const effectiveStreak = getEffectiveCurrentStreak(stats, dateKey);
 
   return (
     <motion.section
@@ -255,7 +256,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {stats.played > 0 && (
         <div className="rounded-2xl border border-border bg-surface-secondary/45 grid grid-cols-4 divide-x divide-border overflow-hidden">
           {[
-            { label: 'Streak', value: stats.currentStreak },
+            { label: 'Streak', value: effectiveStreak },
             { label: 'Played', value: stats.played },
             { label: 'Average', value: averageScore },
             { label: 'Best', value: stats.bestDailyScore },

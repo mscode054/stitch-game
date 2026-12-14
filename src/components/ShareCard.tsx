@@ -5,16 +5,21 @@ import {
   HighlightSeamInfo,
   getChainWords,
 } from '../engine/gameLogic';
+import { SeamRarityInfo } from '../services/leaderboardService';
 import { TIER_STYLES } from '../lib/themeTokens';
 
 interface ShareCardProps {
   chainState: ChainState;
   highlightSeam: HighlightSeamInfo | null;
+  seamRarity?: SeamRarityInfo | null;
+  loopsClosed?: number;
 }
 
 export const ShareCard: React.FC<ShareCardProps> = ({
   chainState,
   highlightSeam,
+  seamRarity = null,
+  loopsClosed = 0,
 }) => {
   const words = getChainWords(chainState);
 
@@ -86,16 +91,51 @@ export const ShareCard: React.FC<ShareCardProps> = ({
 
       {/* Highlight Seam Callout */}
       {highlightSeam && (
-        <div className="rounded-xl bg-amber-500/10 dark:bg-amber-400/15 border border-amber-500/30 px-3 py-2 flex items-center gap-2 text-xs">
-          <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
-          <div className="min-w-0">
-            <span className="font-bold text-amber-800 dark:text-amber-200">
-              Highlight Seam:{' '}
-            </span>
-            <span className="font-mono font-bold text-ink">
-              {highlightSeam.fromWord} → {highlightSeam.toWord} (-
-              {highlightSeam.seam})
-            </span>
+        <div className="rounded-xl bg-amber-500/10 dark:bg-amber-400/15 border border-amber-500/30 px-3 py-2 flex items-start gap-2 text-xs">
+          <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
+          <div className="min-w-0 flex flex-col gap-0.5">
+            <div>
+              <span className="font-bold text-amber-800 dark:text-amber-200">
+                Highlight Seam:{' '}
+              </span>
+              <span className="font-mono font-bold text-ink">
+                {highlightSeam.fromWord} → {highlightSeam.toWord} (-
+                {highlightSeam.seam})
+              </span>
+            </div>
+            {seamRarity && (
+              <div className="text-[11px] text-ink-muted leading-snug">
+                {seamRarity.mode === 'crowd' ? (
+                  <>
+                    Rarest seam:{' '}
+                    <span className="font-mono font-bold text-ink">
+                      -{seamRarity.seam}
+                    </span>{' '}
+                    (used by {seamRarity.percentage}% of players)
+                    {chainState.loopBonus?.closed && loopsClosed > 0 && (
+                      <span>
+                        {' '}
+                        · {loopsClosed}{' '}
+                        {loopsClosed === 1 ? 'player' : 'players'} closed the
+                        loop
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    Sharpest seam:{' '}
+                    <span className="font-mono font-bold text-ink">
+                      -{seamRarity.seam}
+                    </span>{' '}
+                    (only {seamRarity.wordCount} valid{' '}
+                    {seamRarity.wordCount === 1
+                      ? 'continuation'
+                      : 'continuations'}{' '}
+                    in English)
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

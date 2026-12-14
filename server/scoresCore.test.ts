@@ -185,24 +185,74 @@ describe('Backend Validation, Repository & Cloudflare Pages Function', () => {
     expect(getRes.status).toBe(200);
     const getJson = (await getRes.json()) as {
       totalPlayers: number;
+      loopsClosed: number;
       seamCounts: Record<string, number>;
     };
     expect(getJson.totalPlayers).toBe(1);
+    expect(getJson.loopsClosed).toBe(0);
     expect(getJson.seamCounts).toEqual({ BER: 1, AT: 1, ES: 1 });
+
+    // Second player closes the loop -> loopsClosed becomes 1
+    const loopPostRes = await onRequest({
+      request: new Request('https://example.com/api/scores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          puzzleNumber: 13,
+          dateKey: '2026-12-13',
+          score: 365,
+          clientId: 'cf-user-2',
+          seams: ['BER', 'RY'],
+          loopClosed: true,
+          mode: 'daily',
+        }),
+      }),
+      env: { STITCH_KV: mockKv },
+    });
+    const loopJson = (await loopPostRes.json()) as {
+      totalPlayers: number;
+      loopsClosed: number;
+    };
+    expect(loopJson.totalPlayers).toBe(2);
+    expect(loopJson.loopsClosed).toBe(1);
   });
 
-  it('normalizes Supabase URLs and key headers in SupabaseScoreRepository', async () => {
+  it('calls O(1) Supabase RPC endpoints with normalized URLs and key headers', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => null })
-      .mockResolvedValueOnce({ ok: true, json: async () => [] });
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          puzzleNumber: 13,
+          totalPlayers: 5,
+          loopsClosed: 2,
+          betterThanPct: 50,
+          topPercentile: 50,
+          distributionCurve: new Array(51).fill(0.5),
+          seamCounts: { ER: 3, AT: 2 },
+          source: 'supabase',
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          puzzleNumber: 13,
+          totalPlayers: 5,
+          loopsClosed: 2,
+          betterThanPct: 50,
+          topPercentile: 50,
+          distributionCurve: new Array(51).fill(0.5),
+          seamCounts: { ER: 3, AT: 2 },
+          source: 'supabase',
+        }),
+      });
     vi.stubGlobal('fetch', fetchMock);
 
     const repo = new SupabaseScoreRepository(
       'https://demo.supabase.co/rest/v1/',
       'sb_secret_xyz'
     );
-    await repo.recordSubmission({
+    const submitRes = await repo.recordSubmissionAndGetStats({
       puzzleNumber: 13,
       dateKey: '2026-12-13',
       score: 180,
@@ -211,14 +261,24 @@ describe('Backend Validation, Repository & Cloudflare Pages Function', () => {
       loopClosed: false,
       mode: 'daily',
     });
+    expect(submitRes.loopsClosed).toBe(2);
+    expect(submitRes.source).toBe('supabase');
 
     const [postUrl, postInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(postUrl).toBe(
-      'https://demo.supabase.co/rest/v1/stitch_scores?on_conflict=puzzle_number,client_id'
+      'https://demo.supabase.co/rest/v1/rpc/submit_stitch_score'
     );
     const headers = postInit.headers as Record<string, string>;
     expect(headers.apikey).toBe('sb_secret_xyz');
     expect(headers.Authorization).toBeUndefined();
+
+    const getRes = await repo.getStats(13, 180);
+    expect(getRes.totalPlayers).toBe(5);
+    expect(getRes.loopsClosed).toBe(2);
+    const [getUrl] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(getUrl).toBe(
+      'https://demo.supabase.co/rest/v1/rpc/get_stitch_puzzle_stats'
+    );
     vi.restoreAllMocks();
   });
 });
