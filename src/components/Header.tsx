@@ -16,32 +16,36 @@ import { StitchLogo } from './StitchLogo';
 import { soundEngine } from '../lib/soundEngine';
 
 interface HeaderProps {
+  activeView: 'home' | 'board' | 'results';
   mode: GameMode;
   puzzleNumber: number;
   theme: ThemeMode;
   muted: boolean;
   onToggleTheme: () => void;
   onToggleMute: () => void;
-  onBackToDaily: () => void;
+  onGoHome: () => void;
   onOpenArchive: () => void;
   onOpenStats: () => void;
   onOpenHelp: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  activeView,
   mode,
   puzzleNumber,
   theme,
   muted,
   onToggleTheme,
   onToggleMute,
-  onBackToDaily,
+  onGoHome,
   onOpenArchive,
   onOpenStats,
   onOpenHelp,
 }) => {
   const ghostBtnClass =
     'theme-transition inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-secondary active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/30';
+
+  const isOnHome = activeView === 'home';
 
   return (
     <header className="w-full flex items-center justify-between gap-2 py-3 border-b border-border/70">
@@ -50,10 +54,10 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           onClick={() => {
             soundEngine.playUiClick();
-            onBackToDaily();
+            onGoHome();
           }}
           className="flex items-center gap-2 shrink-0 text-left focus:outline-none group"
-          title={mode === 'daily' ? 'STITCH Daily' : "Back to today's Daily puzzle"}
+          title={isOnHome ? 'STITCH' : 'Back to Home'}
         >
           <StitchLogo className="w-7 h-7 shrink-0 group-active:scale-95 transition-transform" />
           <span className="font-extrabold tracking-tight text-base sm:text-lg text-ink leading-none">
@@ -61,26 +65,30 @@ export const Header: React.FC<HeaderProps> = ({
           </span>
         </button>
 
-        {mode === 'daily' ? (
+        {isOnHome ? (
           <span className="font-mono text-xs font-semibold text-ink-muted tabular-nums shrink-0">
             #{puzzleNumber}
           </span>
         ) : (
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
             <span className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wide text-ink-muted truncate">
-              {mode === 'archive' ? `#${puzzleNumber}` : 'Unlimited'}
+              {mode === 'daily'
+                ? `#${puzzleNumber}`
+                : mode === 'archive'
+                  ? `#${puzzleNumber}`
+                  : 'Unlimited'}
             </span>
             <button
               type="button"
               onClick={() => {
                 soundEngine.playUiClick();
-                onBackToDaily();
+                onGoHome();
               }}
               className="theme-transition inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-surface-secondary border border-border text-[10px] sm:text-[11px] font-bold text-ink hover:bg-border/60 active:scale-95 shrink-0"
-              title="Return to today's Daily puzzle"
+              title="Back to Home"
             >
               <ArrowLeft className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-              <span>Daily</span>
+              <span>Home</span>
             </button>
           </div>
         )}

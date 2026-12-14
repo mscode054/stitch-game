@@ -250,19 +250,19 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           </button>
         </div>
 
-        {mode !== 'daily' && (
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playUiClick();
-              onBackToDaily();
-            }}
-            className="mt-0.5 h-9 rounded-xl text-xs font-bold text-ink-muted hover:text-ink inline-flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Return to Today&apos;s Daily</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playUiClick();
+            onBackToDaily();
+          }}
+          className="mt-0.5 h-9 rounded-xl text-xs font-bold text-ink-muted hover:text-ink inline-flex items-center justify-center gap-1.5 transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>
+            {mode === 'daily' ? 'Back to Home' : "Return to Today's Daily"}
+          </span>
+        </button>
       </div>
 
       {/* Logbook Strip (STREAK | PLAYED | AVERAGE | BEST) */}

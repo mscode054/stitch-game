@@ -42,6 +42,7 @@ import {
   leaderboardService,
 } from './services/leaderboardService';
 import { Header } from './components/Header';
+import { HomeView } from './components/HomeView';
 import { ScoreBanner } from './components/ScoreBanner';
 import { ChainCanvas } from './components/ChainCanvas';
 import { StitchInput } from './components/StitchInput';
@@ -58,7 +59,9 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [muted, setMuted] = useState<boolean>(() => getSoundMuted());
   const [mode, setMode] = useState<GameMode>('daily');
-  const [activeView, setActiveView] = useState<'board' | 'results'>('board');
+  const [activeView, setActiveView] = useState<'home' | 'board' | 'results'>(
+    'home'
+  );
 
   const [dailyState, setDailyState] = useState<ChainState>(() => {
     const saved = loadDailyRun(dailyInfo.dateKey, dailyInfo.starterWord);
@@ -96,7 +99,7 @@ export function App() {
     useState<DailyCompletionSummary | null>(null);
   const [showArchive, setShowArchive] = useState(false);
   const [showStats, setShowStats] = useState(false);
-  const [showHelp, setShowHelp] = useState(() => !hasSeenTutorial());
+  const [showHelp, setShowHelp] = useState(false);
 
   const toastTimerRef = useRef<number | null>(null);
   const resultsTimerRef = useRef<number | null>(null);
@@ -143,6 +146,17 @@ export function App() {
     mode === 'archive' && activeArchiveInfo
       ? activeArchiveInfo.dateKey
       : dailyInfo.dateKey;
+
+  const archiveCompletedCount = useMemo(
+    () =>
+      Object.values(archiveRuns).filter(
+        (r) =>
+          r.puzzleNumber >= 1 &&
+          r.puzzleNumber < dailyInfo.puzzleNumber &&
+          r.state.isComplete
+      ).length,
+    [archiveRuns, dailyInfo.puzzleNumber]
+  );
 
   useEffect(() => {
     if (!activeState.isComplete || mode === 'unlimited') return;
@@ -387,23 +401,64 @@ export function App() {
     setActiveState,
   ]);
 
-  const handleBackToDaily = useCallback(() => {
+  const maybeShowFirstTutorial = useCallback(() => {
+    if (!hasSeenTutorial()) {
+      setShowHelp(true);
+    }
+  }, []);
+
+  const handleGoHome = useCallback(() => {
+    if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
+    setActiveView('home');
+    setInputValue('');
+    setToast(null);
+  }, []);
+
+  const handlePlayDaily = useCallback(() => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
     setMode('daily');
     setActiveView('board');
     setInputValue('');
     setToast(null);
-  }, []);
+    maybeShowFirstTutorial();
+  }, [maybeShowFirstTutorial]);
 
-  const handleSelectArchivePuzzle = useCallback((puzzleNumber: number) => {
+  const handleViewDailyResults = useCallback(async () => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
-    setActiveArchivePuzzleNumber(puzzleNumber);
-    setMode('archive');
-    setActiveView('board');
+    setMode('daily');
+    setActiveView('results');
+    const summary = await leaderboardService.getDailySummary(
+      dailyInfo.puzzleNumber,
+      dailyState
+    );
+    setCompletionSummary(summary);
+  }, [dailyInfo.puzzleNumber, dailyState]);
+
+  const handleBackToDailyFromResults = useCallback(() => {
+    if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
+    if (mode === 'daily') {
+      setActiveView('home');
+    } else {
+      setMode('daily');
+      setActiveView(dailyState.isComplete ? 'board' : 'board');
+    }
     setInputValue('');
     setToast(null);
-    setShowArchive(false);
-  }, []);
+  }, [dailyState.isComplete, mode]);
+
+  const handleSelectArchivePuzzle = useCallback(
+    (puzzleNumber: number) => {
+      if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
+      setActiveArchivePuzzleNumber(puzzleNumber);
+      setMode('archive');
+      setActiveView('board');
+      setInputValue('');
+      setToast(null);
+      setShowArchive(false);
+      maybeShowFirstTutorial();
+    },
+    [maybeShowFirstTutorial]
+  );
 
   const handleStartUnlimited = useCallback(() => {
     if (resultsTimerRef.current) window.clearTimeout(resultsTimerRef.current);
@@ -417,7 +472,8 @@ export function App() {
     setActiveView('board');
     setInputValue('');
     setToast(null);
-  }, [activeState.starterWord]);
+    maybeShowFirstTutorial();
+  }, [activeState.starterWord, maybeShowFirstTutorial]);
 
   const handleResetUnlimited = useCallback(() => {
     if (mode !== 'unlimited') return;
@@ -441,6 +497,7 @@ export function App() {
     <div className="min-h-[100dvh] w-full bg-canvas text-ink theme-transition flex flex-col">
       <main className="w-full max-w-[480px] mx-auto px-4 pt-2 pb-6 flex-1 flex flex-col gap-3">
         <Header
+          activeView={activeView}
           mode={mode}
           puzzleNumber={activePuzzleNumber}
           theme={theme}
@@ -449,13 +506,27 @@ export function App() {
             setTheme((t) => (t === 'light' ? 'dark' : 'light'))
           }
           onToggleMute={() => setMuted((m) => !m)}
-          onBackToDaily={handleBackToDaily}
+          onGoHome={handleGoHome}
           onOpenArchive={() => setShowArchive(true)}
           onOpenStats={() => setShowStats(true)}
           onOpenHelp={() => setShowHelp(true)}
         />
 
-        {activeView === 'results' && activeState.isComplete ? (
+        {activeView === 'home' ? (
+          <HomeView
+            puzzleNumber={dailyInfo.puzzleNumber}
+            dateKey={dailyInfo.dateKey}
+            dailyState={dailyState}
+            stats={stats}
+            archiveCompletedCount={archiveCompletedCount}
+            onPlayDaily={handlePlayDaily}
+            onViewDailyResults={() => void handleViewDailyResults()}
+            onPlayUnlimited={handleStartUnlimited}
+            onOpenArchive={() => setShowArchive(true)}
+            onOpenStats={() => setShowStats(true)}
+            onOpenHelp={() => setShowHelp(true)}
+          />
+        ) : activeView === 'results' && activeState.isComplete ? (
           <ResultsView
             chainState={activeState}
             mode={mode}
@@ -463,7 +534,7 @@ export function App() {
             summary={completionSummary}
             stats={stats}
             onBackToBoard={() => setActiveView('board')}
-            onBackToDaily={handleBackToDaily}
+            onBackToDaily={handleBackToDailyFromResults}
             onOpenArchive={() => setShowArchive(true)}
             onPlayUnlimited={handleStartUnlimited}
           />
